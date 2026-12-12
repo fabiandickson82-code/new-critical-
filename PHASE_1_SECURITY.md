@@ -23,7 +23,7 @@ This phase improves the existing CRITICAL application in the isolated branch `ph
 - Android packages the existing Vite web build in a secure WebView using AndroidX WebViewAssetLoader and a local HTTPS asset origin.
 - File/content URL access and mixed content are disabled; backup is disabled.
 - Android WebView now exposes the system file chooser callback for web pages that request files.
-- CI checks TypeScript, production web build, Firestore rules static analysis, Android debug APK assembly, and Firestore emulator rules tests.
+- CI checks TypeScript, production web build, Firestore rules static analysis, Firestore and Storage emulator rules tests, Android debug APK assembly, and APK artifact upload.
 - CI publishes the debug APK as a short-lived artifact for device testing.
 
 ## Verification status
@@ -38,8 +38,10 @@ This phase improves the existing CRITICAL application in the isolated branch `ph
 - Do not treat a successful APK build as proof that Google Sign-In works on a physical device.
 
 ### Media uploads
-- The native WebView file chooser callback is implemented, but the current app UI does not yet implement a real media picker/upload flow: marketplace cards use bundled preset images, and the video composer uses preset cover images and metadata rather than uploading video files.
-- No Firebase Storage upload client or Storage security rules were found in this repository branch. Therefore, image/video upload is not yet a feature that can be device-tested end-to-end. Adding real uploads would require a deliberate product change, Firebase Storage rules, file type/size validation, upload progress/error handling, and device tests.
+- Firebase Storage rules and a client uploader are implemented for verified users' marketplace images (JPEG/PNG/WebP, max 5 MB) and creator videos (MP4/WebM, max 100 MB). The marketplace composer and video composer now select files, show upload progress, and store the resulting download URLs.
+- Storage rules deny unauthenticated, unverified, cross-user, unsupported-type, oversized, metadata-update, and list requests. Public object reads are allowed for media URLs.
+- Important platform limitation: Cloud Storage Security Rules' `update` operation applies to metadata updates. Uploading file contents to an existing path is evaluated as a `create` operation, so `allow update: if false` does not guarantee that an existing object cannot be overwritten. The uploader generates a cryptographically random UUID for each object path to avoid normal collisions. If strict immutable-object enforcement is required against a malicious client, uploads must be mediated by a trusted backend using a create-only generation precondition (for example, `ifGenerationMatch=0`); do not claim client rules alone provide that guarantee.
+- Storage emulator testing exposed this behavior; the test suite now checks the supported denial of metadata updates and listing rather than asserting that uploadBytes overwrites are blocked.
 
 ### Existing production data and release
 - Existing reserved marketplace records created before `reservedBy` was introduced must be inventoried and backfilled where appropriate before deploying the new Firestore rules.
