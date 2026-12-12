@@ -52,6 +52,11 @@ jobs:
         env:
           CI: true
 
+      - name: Firebase Storage security rules tests
+        run: npm run test:storage
+        env:
+          CI: true
+
       - name: Setup Java for Android
         uses: actions/setup-java@v4
         with:
