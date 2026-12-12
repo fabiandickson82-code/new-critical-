@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.CancellationSignal;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -12,15 +13,34 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
+import androidx.credentials.Credential;
+import androidx.credentials.CredentialManager;
+import androidx.credentials.CredentialManagerCallback;
+import androidx.credentials.GetCredentialRequest;
+import androidx.credentials.GetCredentialResponse;
+import androidx.credentials.exceptions.GetCredentialException;
+import androidx.credentials.GetGoogleIdOption;
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebMessageCompat;
 import androidx.webkit.WebViewAssetLoader;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
+
+import org.json.JSONObject;
+
+import java.util.Collections;
 
 public final class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST_CODE = 4107;
     private static final String LOCAL_ASSET_HOST = "appassets.androidplatform.net";
+    private static final String LOCAL_ORIGIN = "https://" + LOCAL_ASSET_HOST;
 
     private WebView webView;
     private WebViewAssetLoader assetLoader;
     private ValueCallback<Uri[]> filePathCallback;
+    private boolean googleSignInInProgress;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -45,8 +65,8 @@ public final class MainActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setSafeBrowsingEnabled(true);
 
-        // Do not allow third-party cookies inside the privileged local app origin.
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false);
+        configureNativeGoogleBridge();
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -100,7 +120,106 @@ public final class MainActivity extends Activity {
             }
         });
 
-        webView.loadUrl("https://" + LOCAL_ASSET_HOST + "/index.html");
+        webView.loadUrl(LOCAL_ORIGIN + "/index.html");
+    }
+
+    private void configureNativeGoogleBridge() {
+        // WebMessageListener restricts the bridge to the packaged app origin and
+        // main frame. Never expose a JavaScript interface to arbitrary web frames.
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            return;
+        }
+
+        WebViewCompat.addWebMessageListener(
+                webView,
+                "criticalNativeBridge",
+                Collections.singleton(LOCAL_ORIGIN),
+                (view, message, sourceOrigin, isMainFrame, replyProxy) -> {
+                    if (!isMainFrame || !LOCAL_ORIGIN.equals(sourceOrigin.toString())) {
+                        return;
+                    }
+                    if ("google_sign_in".equals(message.getData())) {
+                        startNativeGoogleSignIn(replyProxy);
+                    }
+                });
+    }
+
+    private void startNativeGoogleSignIn(JavaScriptReplyProxy replyProxy) {
+        if (googleSignInInProgress) {
+            sendBridgeError(replyProxy, "GOOGLE_SIGN_IN_IN_PROGRESS");
+            return;
+        }
+
+        if (BuildConfig.GOOGLE_WEB_CLIENT_ID == null
+                || BuildConfig.GOOGLE_WEB_CLIENT_ID.trim().isEmpty()) {
+            sendBridgeError(replyProxy, "GOOGLE_SIGN_IN_NOT_CONFIGURED");
+            return;
+        }
+
+        googleSignInInProgress = true;
+        GetGoogleIdOption googleIdOption = new GetGoogleIdOption.Builder()
+                .setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+                .setFilterByAuthorizedAccounts(false)
+                .setAutoSelectEnabled(false)
+                .build();
+
+        GetCredentialRequest request = new GetCredentialRequest.Builder()
+                .addCredentialOption(googleIdOption)
+                .build();
+
+        CredentialManager credentialManager = CredentialManager.create(this);
+        credentialManager.getCredentialAsync(
+                this,
+                request,
+                new CancellationSignal(),
+                getMainExecutor(),
+                new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
+                    @Override
+                    public void onResult(GetCredentialResponse result) {
+                        googleSignInInProgress = false;
+                        try {
+                            Credential credential = result.getCredential();
+                            if (!GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                                    .equals(credential.getType())) {
+                                sendBridgeError(replyProxy, "GOOGLE_CREDENTIAL_TYPE_UNSUPPORTED");
+                                return;
+                            }
+                            GoogleIdTokenCredential googleCredential =
+                                    GoogleIdTokenCredential.createFrom(credential.getData());
+                            sendBridgeSuccess(replyProxy, googleCredential.getIdToken());
+                        } catch (Exception error) {
+                            sendBridgeError(replyProxy, "GOOGLE_CREDENTIAL_INVALID");
+                        }
+                    }
+
+                    @Override
+                    public void onError(GetCredentialException error) {
+                        googleSignInInProgress = false;
+                        sendBridgeError(replyProxy, "GOOGLE_SIGN_IN_CANCELLED_OR_FAILED");
+                    }
+                });
+    }
+
+    private void sendBridgeSuccess(JavaScriptReplyProxy replyProxy, String idToken) {
+        try {
+            JSONObject response = new JSONObject();
+            response.put("type", "google_sign_in_success");
+            response.put("idToken", idToken);
+            replyProxy.postMessage(response.toString());
+        } catch (Exception ignored) {
+            // Never log or persist identity tokens.
+        }
+    }
+
+    private void sendBridgeError(JavaScriptReplyProxy replyProxy, String code) {
+        try {
+            JSONObject response = new JSONObject();
+            response.put("type", "google_sign_in_error");
+            response.put("code", code);
+            replyProxy.postMessage(response.toString());
+        } catch (Exception ignored) {
+            // Bridge may have been destroyed during navigation.
+        }
     }
 
     @Override
@@ -120,7 +239,6 @@ public final class MainActivity extends Activity {
             Uri[] results = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
             callback.onReceiveValue(results);
         } catch (RuntimeException error) {
-            // Always release the pending WebView callback if the picker returns malformed data.
             callback.onReceiveValue(null);
         }
     }
@@ -136,6 +254,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        googleSignInInProgress = false;
         if (filePathCallback != null) {
             filePathCallback.onReceiveValue(null);
             filePathCallback = null;
