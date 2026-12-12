@@ -90,7 +90,7 @@ export interface CommunityMessage {
 
 export interface ServiceRequestItem {
   id: string;
-  user.uid: string;
+  userId: string;
   serviceType: ServiceType;
   recipient: string;
   amountTzs: number;
@@ -488,13 +488,13 @@ export async function sendCommunityMessage(params: {
 }
 
 export function subscribeToServiceRequests(
-  user.uid: string,
+  userId: string,
   onData: (items: ServiceRequestItem[]) => void,
   onError: (err: Error) => void,
 ) {
   const q = query(
     collection(db, 'serviceRequests'),
-    where('user.uid', '==', user.uid),
+    where('userId', '==', userId),
     limit(20),
   );
   return onSnapshot(
@@ -519,7 +519,7 @@ export function subscribeToServiceRequests(
 }
 
 export async function createServiceRequest(params: {
-  user.uid: string;
+  userId: string;
   serviceType: ServiceType;
   recipient: string;
   amountTzs: number;
@@ -539,7 +539,7 @@ export async function createServiceRequest(params: {
 
   try {
     await addDoc(collection(db, 'serviceRequests'), {
-      user.uid: user.uid,
+      userId: user.uid,
       serviceType: params.serviceType,
       recipient,
       amountTzs,
@@ -552,7 +552,7 @@ export async function createServiceRequest(params: {
   }
 }
 
-export async function seedStarterEastAfricaData(_user.uid: string, displayName: string) {
+export async function seedStarterEastAfricaData(_userId: string, displayName: string) {
   const user = requireVerifiedUser();
   const batch = writeBatch(db);
   const safeName = sanitizeString(displayName || 'CRITICAL Creator', LIMITS.DISPLAY_NAME_MAX);
