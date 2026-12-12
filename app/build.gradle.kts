@@ -2,6 +2,10 @@ plugins {
     id("com.android.application")
 }
 
+val googleWebClientId = providers.gradleProperty("GOOGLE_WEB_CLIENT_ID")
+    .orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID"))
+    .orElse("")
+
 android {
     namespace = "com.aistudio.critical.tzmkpq"
     compileSdk = 36
@@ -12,6 +16,15 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+
+        val escapedClientId = googleWebClientId.get()
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$escapedClientId\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {
@@ -50,4 +63,7 @@ tasks.named("preBuild").configure {
 
 dependencies {
     implementation("androidx.webkit:webkit:1.13.0")
+    implementation("androidx.credentials:credentials:1.5.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 }
