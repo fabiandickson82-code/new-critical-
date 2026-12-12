@@ -17,6 +17,7 @@ This phase improves the existing CRITICAL application in the isolated branch `ph
 - Browser preferences are stored per authenticated UID, separating guest preferences from signed-in accounts.
 - Authentication event generations prevent stale asynchronous account lookups from overwriting the current session after a rapid account switch.
 - Community creation, community messaging, and service-request creation now derive owner/sender IDs from the active verified Firebase session instead of trusting caller-supplied IDs; Firestore rules remain the authoritative enforcement layer.
+- Post, video, and marketplace listing creation now also derive author/creator/seller IDs from the active verified Firebase session. Starter-data seeding uses that same authenticated UID rather than its legacy caller-supplied UID argument.
 - Firebase and authentication diagnostics avoid logging raw SDK error messages, email addresses, UIDs, provider details, or document IDs.
 - Firebase connectivity checks distinguish server responses from offline/unavailable failures.
 
