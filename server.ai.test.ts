@@ -7,6 +7,7 @@ import {
   createExpressApp,
   FALLBACK_AI_MODEL,
   normalizeChatHistory,
+  validateAiChatPayload,
   PRIMARY_AI_MODEL,
   ServerDependencies,
 } from './server';
@@ -42,6 +43,33 @@ describe('CRITICAL AI Backend Pipeline (Local/Simulated Tests)', () => {
       { role: 'user', text: 'hello' },
       { role: 'model', text: 'hi there' },
     ]);
+  });
+
+  it('validates and normalizes untrusted AI chat API payloads', () => {
+    expect(validateAiChatPayload({ message: '  Habari  ', language: 'sw', contextCity: ' Mbeya ' })).toMatchObject({
+      ok: true,
+      value: { message: 'Habari', language: 'sw', contextCity: 'Mbeya', history: [] },
+    });
+    expect(validateAiChatPayload({ message: 'Hello', responseLanguage: 'xx' })).toMatchObject({
+      ok: false,
+      errorCode: 'AI_INVALID_LANGUAGE',
+    });
+    expect(validateAiChatPayload({ message: 'Hello', contextCity: { city: 'Mbeya' } })).toMatchObject({
+      ok: false,
+      errorCode: 'AI_INVALID_CONTEXT',
+    });
+    expect(validateAiChatPayload({ message: 'Hello', history: 'not-an-array' })).toMatchObject({
+      ok: false,
+      errorCode: 'AI_INVALID_HISTORY',
+    });
+    expect(validateAiChatPayload({
+      message: 'Hello',
+      history: Array.from({ length: 41 }, () => ({ role: 'user', text: 'hello' })),
+    })).toMatchObject({ ok: false, errorCode: 'AI_INVALID_HISTORY' });
+    expect(validateAiChatPayload({ message: '   ' })).toMatchObject({
+      ok: false,
+      errorCode: 'AI_INVALID_MESSAGE',
+    });
   });
 
   it('builds system instructions for English, Kiswahili, and French', () => {
