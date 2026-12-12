@@ -2,16 +2,71 @@ import { initializeApp } from 'firebase/app';
 import {
   getAuth,
   GoogleAuthProvider,
+  signInWithCredential,
   signInWithPopup,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
+declare global {
+  interface Window {
+    criticalNativeBridge?: {
+      postMessage: (message: string) => void;
+      onmessage: ((event: MessageEvent<string>) => void) | null;
+    };
+  }
+}
+
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 const googleProvider = new GoogleAuthProvider();
+
+function signInWithNativeGoogle() {
+  const bridge = window.criticalNativeBridge;
+  if (!bridge) return signInWithPopup(auth, googleProvider);
+
+  return new Promise<import('firebase/auth').UserCredential>((resolve, reject) => {
+    const previousHandler = bridge.onmessage;
+    let settled = false;
+
+    const restoreHandler = () => {
+      if (bridge.onmessage === handleMessage) bridge.onmessage = previousHandler;
+    };
+
+    const handleMessage = (event: MessageEvent<string>) => {
+      let message: { type?: string; idToken?: string; code?: string };
+      try {
+        message = JSON.parse(event.data) as typeof message;
+      } catch {
+        return;
+      }
+
+      if (message.type === 'google_sign_in_success' && typeof message.idToken === 'string') {
+        if (settled) return;
+        settled = true;
+        restoreHandler();
+        const credential = GoogleAuthProvider.credential(message.idToken);
+        signInWithCredential(auth, credential).then(resolve, reject);
+      } else if (message.type === 'google_sign_in_error') {
+        if (settled) return;
+        settled = true;
+        restoreHandler();
+        reject(new Error(message.code || 'NATIVE_GOOGLE_SIGN_IN_FAILED'));
+      }
+    };
+
+    bridge.onmessage = handleMessage;
+    try {
+      bridge.postMessage('google_sign_in');
+    } catch {
+      settled = true;
+      restoreHandler();
+      reject(new Error('NATIVE_GOOGLE_SIGN_IN_UNAVAILABLE'));
+    }
+  });
+}
 
 export async function testConnection(): Promise<boolean> {
   try {
@@ -92,6 +147,9 @@ export function handleFirestoreError(
 }
 
 export async function signInWithGoogle() {
+  if (typeof window !== 'undefined' && window.criticalNativeBridge) {
+    return signInWithNativeGoogle();
+  }
   return signInWithPopup(auth, googleProvider);
 }
 
