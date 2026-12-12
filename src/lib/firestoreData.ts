@@ -5,13 +5,14 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   Timestamp,
   updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { LIMITS, sanitizeString } from './validation';
 
 export type PostCategory = 'community' | 'innovation' | 'commerce' | 'mobility';
@@ -55,6 +56,7 @@ export interface MarketListing {
   city: string;
   imageUrl: string;
   status: 'available' | 'reserved' | 'sold';
+  reservedBy?: string;
   createdAt?: Timestamp | null;
 }
 
@@ -153,14 +155,25 @@ export async function createPost(params: {
   }
 }
 
-export async function likePost(postId: string, currentLikes: number) {
+export async function likePost(postId: string, _currentLikes: number) {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) throw new Error('AUTH_VERIFIED_REQUIRED');
+  const postRef = doc(db, 'posts', postId);
+  const likeRef = doc(db, 'posts', postId, 'likes', user.uid);
   try {
-    await updateDoc(doc(db, 'posts', postId), {
-      likesCount: currentLikes + 1,
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (transaction) => {
+      const [postSnap, likeSnap] = await Promise.all([
+        transaction.get(postRef),
+        transaction.get(likeRef),
+      ]);
+      if (!postSnap.exists()) throw new Error('POST_NOT_FOUND');
+      if (likeSnap.exists()) return;
+      const likesCount = Number(postSnap.data().likesCount || 0);
+      transaction.set(likeRef, { userId: user.uid, createdAt: serverTimestamp() });
+      transaction.update(postRef, { likesCount: likesCount + 1, updatedAt: serverTimestamp() });
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `posts/${postId}`);
+    handleFirestoreError(err, OperationType.UPDATE, `posts/${postId}/likes`);
   }
 }
 
@@ -233,13 +246,25 @@ export async function createVideo(params: {
   }
 }
 
-export async function incrementVideoView(videoId: string, currentViews: number) {
+export async function incrementVideoView(videoId: string, _currentViews: number) {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) throw new Error('AUTH_VERIFIED_REQUIRED');
+  const videoRef = doc(db, 'videos', videoId);
+  const viewRef = doc(db, 'videos', videoId, 'views', user.uid);
   try {
-    await updateDoc(doc(db, 'videos', videoId), {
-      viewsCount: currentViews + 1,
+    await runTransaction(db, async (transaction) => {
+      const [videoSnap, viewSnap] = await Promise.all([
+        transaction.get(videoRef),
+        transaction.get(viewRef),
+      ]);
+      if (!videoSnap.exists()) throw new Error('VIDEO_NOT_FOUND');
+      if (viewSnap.exists()) return;
+      const viewsCount = Number(videoSnap.data().viewsCount || 0);
+      transaction.set(viewRef, { userId: user.uid, createdAt: serverTimestamp() });
+      transaction.update(videoRef, { viewsCount: viewsCount + 1 });
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `videos/${videoId}`);
+    handleFirestoreError(err, OperationType.UPDATE, `videos/${videoId}/views`);
   }
 }
 
@@ -316,11 +341,15 @@ export async function createListing(params: {
 }
 
 export async function updateListingStatus(listingId: string, status: 'reserved' | 'sold') {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) throw new Error('AUTH_VERIFIED_REQUIRED');
   try {
-    await updateDoc(doc(db, 'listings', listingId), {
-      status,
-      updatedAt: serverTimestamp(),
-    });
+    const listingRef = doc(db, 'listings', listingId);
+    if (status === 'reserved') {
+      await updateDoc(listingRef, { status, reservedBy: user.uid, updatedAt: serverTimestamp() });
+    } else {
+      await updateDoc(listingRef, { status, updatedAt: serverTimestamp() });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `listings/${listingId}`);
   }
