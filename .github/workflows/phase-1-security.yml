@@ -17,7 +17,7 @@ jobs:
   verify:
     name: Typecheck, build and Firestore rules tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,7 +39,20 @@ jobs:
       - name: Production build
         run: npm run build
 
-      - name: Setup Java
+      # Keep the emulator suite ahead of Android packaging so a transient
+      # Maven/Gradle outage cannot silently skip the Firestore security tests.
+      - name: Setup Java for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Firestore security rules tests
+        run: npm run test:rules
+        env:
+          CI: true
+
+      - name: Setup Java for Android
         uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -55,8 +68,20 @@ jobs:
         with:
           gradle-version: 8.12.1
 
-      - name: Build Android debug APK
-        run: gradle :app:assembleDebug
+      - name: Build Android debug APK (retry transient repository failures)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            echo "Android build attempt ${attempt}/3"
+            if gradle --no-daemon --max-workers=2 :app:assembleDebug; then
+              exit 0
+            fi
+            if [ "${attempt}" -lt 3 ]; then
+              echo "Build failed; waiting before retrying transient dependency resolution."
+              sleep $((attempt * 20))
+            fi
+          done
+          exit 1
 
       - name: Upload Android debug APK
         uses: actions/upload-artifact@v4
@@ -65,14 +90,3 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 7
-
-      - name: Setup Java for Firebase Emulator
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 25
-
-      - name: Firestore security rules tests
-        run: npm run test:rules
-        env:
-          CI: true
