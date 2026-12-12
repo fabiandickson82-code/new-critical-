@@ -81,6 +81,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const previousAuthUid = useRef<string | null>(null);
+  const authGeneration = useRef(0);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseOnline, setFirebaseOnline] = useState(true);
@@ -150,6 +151,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      const generation = ++authGeneration.current;
+      const isCurrentAuthEvent = () => generation === authGeneration.current;
       setAuthReady(false);
       const previousUid = previousAuthUid.current;
       // Restore only the active account's preferences (or guest preferences after sign-out).
@@ -168,6 +171,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const userRef = doc(db, 'users', firebaseUser.uid);
         try {
           const snap = await getDoc(userRef);
+          if (!isCurrentAuthEvent()) return;
           if (snap.exists()) {
             const data = snap.data();
             const merged: UserPreferences = {
@@ -183,6 +187,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             };
             // Load public profile bio if present
             const profileSnap = await getDoc(doc(db, 'profiles', firebaseUser.uid));
+            if (!isCurrentAuthEvent()) return;
             if (profileSnap.exists() && typeof profileSnap.data().bio === 'string') {
               merged.bio = profileSnap.data().bio;
             }
@@ -221,13 +226,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }
           }
         } catch (err) {
-          console.error('Error syncing user account:', err);
+          if (isCurrentAuthEvent()) {
+            const code =
+              typeof err === 'object' && err !== null && 'code' in err
+                ? String((err as { code?: unknown }).code || 'unknown')
+                : 'unknown';
+            console.error('Error syncing user account.', code);
+          }
         }
       }
-      setAuthReady(true);
+      if (isCurrentAuthEvent()) setAuthReady(true);
     });
 
-    return () => unsubscribe();
+    return () => {
+      authGeneration.current += 1;
+      unsubscribe();
+    };
   }, []);
 
   const updatePreferences = useCallback(
