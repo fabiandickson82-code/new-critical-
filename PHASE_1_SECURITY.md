@@ -27,9 +27,9 @@ This phase improves the existing CRITICAL application in the isolated branch `ph
 - CI publishes the debug APK as a short-lived artifact for device testing.
 
 ## Verification status
-- Pull Request CI run #57 for commit `c58a89f` completed successfully: TypeScript, Firestore rules static analysis, production build, Firestore emulator tests, Android debug APK build, and artifact upload all passed.
-- The run produced artifact `critical-android-debug` (approximately 5.45 MB), available until 2026-12-19.
-- A separate push-triggered run #56 was still in progress at the time of this update; the successful PR run is the completed verification result for that commit.
+- Pull Request CI run #81 for commit `3438396b4c94cb3f47ea6bbfe0b99254ccc8ed5e` completed successfully. TypeScript, Firestore rules static analysis, production build, Firestore emulator tests, Storage emulator tests, Android debug APK assembly, and artifact upload all passed.
+- The run produced artifact `critical-android-debug` (5,465,355 bytes; SHA-256 `05a04bc69f4d2a5770bdc041939de30b60035c4032b59f09de5e94933abe7c82`), available until 2026-12-19 09:33 UTC.
+- This CI result validates the PR head only; physical-device tests, Google Sign-In, production-data audit, and release signing remain outstanding.
 
 ## Items requiring owner/device or production access
 
