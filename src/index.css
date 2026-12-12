@@ -1,0 +1,81 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+
+  --bg-canvas: #FAF8F5;
+  --bg-surface: #FFFFFF;
+  --bg-surface-muted: #F2EFEA;
+  --text-primary: #161618;
+  --text-secondary: #5A5B62;
+  --border-hairline: rgba(22, 22, 24, 0.09);
+
+  /* Default Orange theme variables (overridden smoothly by JS ThemeProvider) */
+  --accent-bg: #F07824;
+  --accent-fg: #14100C;
+  --accent-ink: #B84D05;
+  --accent-soft: rgba(240, 120, 36, 0.12);
+  --accent-ring: rgba(240, 120, 36, 0.45);
+}
+
+.dark {
+  --bg-canvas: #101114;
+  --bg-surface: #17191E;
+  --bg-surface-muted: #20232A;
+  --text-primary: #F4F3F0;
+  --text-secondary: #A1A3AC;
+  --border-hairline: rgba(255, 255, 255, 0.10);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    transition: background-color 350ms ease, color 350ms ease;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono-num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.theme-transition {
+  transition:
+    background-color 650ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 650ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 650ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 650ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body,
+  .theme-transition,
+  * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Mobile safe-area helper */
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}

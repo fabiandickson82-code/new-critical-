@@ -1,0 +1,361 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'language', 'themeMode',
+          'accentTheme', 'autoRotateTheme', 'onboardingComplete',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'photoURL', 'language',
+          'themeMode', 'accentTheme', 'autoRotateTheme', 'onboardingComplete',
+          'city', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && (!('city' in data) || (data.city is string && data.city.size() <= 80))
+        && data.language in ['en', 'sw', 'fr']
+        && data.themeMode in ['light', 'dark']
+        && data.accentTheme in ['orange', 'cream', 'gold', 'blue', 'khaki', 'brown']
+        && data.autoRotateTheme is bool
+        && data.onboardingComplete is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'city', 'visibility', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'city', 'bio', 'visibility', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.city is string && data.city.size() <= 80
+        && (!('bio' in data) || (data.bio is string && data.bio.size() <= 240))
+        && data.visibility == 'public'
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidFeedPost(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'category', 'title', 'body',
+          'city', 'visibility', 'likesCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'category', 'title', 'body',
+          'city', 'visibility', 'likesCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.category in ['community', 'innovation', 'commerce', 'mobility']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 1000
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
+        && data.visibility == 'public'
+        && data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVideoItem(data) {
+      return data.keys().hasAll([
+          'creatorId', 'creatorName', 'title', 'category', 'city',
+          'durationSec', 'thumbnailUrl', 'visibility', 'viewsCount', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'creatorId', 'creatorName', 'title', 'category', 'city',
+          'durationSec', 'thumbnailUrl', 'visibility', 'viewsCount', 'createdAt'
+        ])
+        && isValidId(data.creatorId)
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.category in ['creators', 'tech', 'culture', 'business']
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
+        && data.durationSec is int && data.durationSec >= 5 && data.durationSec <= 3600
+        && data.thumbnailUrl is string && data.thumbnailUrl.size() >= 1 && data.thumbnailUrl.size() <= 500
+        && data.visibility == 'public'
+        && data.viewsCount is int && data.viewsCount >= 0 && data.viewsCount <= 10000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidMarketListing(data) {
+      return data.keys().hasAll([
+          'sellerId', 'sellerName', 'title', 'description', 'priceTzs',
+          'category', 'city', 'imageUrl', 'status', 'visibility',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'sellerId', 'sellerName', 'title', 'description', 'priceTzs',
+          'category', 'city', 'imageUrl', 'status', 'visibility',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.sellerId)
+        && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 80
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.description is string && data.description.size() >= 4 && data.description.size() <= 600
+        && data.priceTzs is int && data.priceTzs >= 100 && data.priceTzs <= 500000000
+        && data.category in ['fashion', 'food', 'electronics', 'services']
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500
+        && data.status in ['available', 'reserved', 'sold']
+        && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommunity(data) {
+      return data.keys().hasAll([
+          'creatorId', 'name', 'topic', 'city', 'visibility', 'memberCount', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'creatorId', 'name', 'topic', 'city', 'visibility', 'memberCount', 'createdAt'
+        ])
+        && isValidId(data.creatorId)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.topic is string && data.topic.size() >= 2 && data.topic.size() <= 160
+        && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
+        && data.visibility == 'public'
+        && data.memberCount is int && data.memberCount >= 1 && data.memberCount <= 1000000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidCommunityMessage(data, communityId) {
+      return data.keys().hasAll([
+          'communityId', 'senderId', 'senderName', 'text', 'visibility', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'communityId', 'senderId', 'senderName', 'text', 'visibility', 'createdAt'
+        ])
+        && isValidId(data.communityId)
+        && data.communityId == communityId
+        && isValidId(data.senderId)
+        && data.senderId == request.auth.uid
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 600
+        && data.visibility == 'public'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidServiceRequest(data) {
+      return data.keys().hasAll([
+          'userId', 'serviceType', 'recipient', 'amountTzs',
+          'reference', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'serviceType', 'recipient', 'amountTzs',
+          'reference', 'status', 'createdAt'
+        ])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && data.serviceType in ['mobile_money', 'utility_bill', 'transit_pass', 'airtime']
+        && data.recipient is string && data.recipient.size() >= 2 && data.recipient.size() <= 100
+        && data.amountTzs is int && data.amountTzs >= 100 && data.amountTzs <= 50000000
+        && data.reference is string && data.reference.size() >= 2 && data.reference.size() <= 80
+        && data.status in ['pending', 'completed']
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isVerifiedUser() && isOwner(userId);
+      allow list: if isVerifiedUser() && existing().uid == request.auth.uid;
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserAccount(incoming())
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidUserAccount(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'language', 'themeMode',
+          'accentTheme', 'autoRotateTheme', 'onboardingComplete',
+          'city', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /profiles/{userId} {
+      allow get: if isValidId(userId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+      allow create: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidPublicProfile(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isVerifiedUser()
+        && isOwner(userId)
+        && isValidPublicProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'city', 'bio', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+      allow create: if isValidId(postId)
+        && isVerifiedUser()
+        && isValidFeedPost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(postId)
+        && isVerifiedUser()
+        && isValidFeedPost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(existing().authorId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'category', 'city', 'updatedAt'])
+          ) || (
+            incoming().likesCount == existing().likesCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(postId) && isVerifiedUser() && isOwner(existing().authorId);
+    }
+
+    match /videos/{videoId} {
+      allow get: if isValidId(videoId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+      allow create: if isValidId(videoId)
+        && isVerifiedUser()
+        && isValidVideoItem(incoming())
+        && incoming().creatorId == request.auth.uid
+        && incoming().viewsCount == 0
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(videoId)
+        && isVerifiedUser()
+        && isValidVideoItem(incoming())
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().viewsCount == existing().viewsCount + 1
+        && incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount']);
+      allow delete: if isValidId(videoId) && isVerifiedUser() && isOwner(existing().creatorId);
+    }
+
+    match /listings/{listingId} {
+      allow get: if isValidId(listingId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+      allow create: if isValidId(listingId)
+        && isVerifiedUser()
+        && isValidMarketListing(incoming())
+        && incoming().sellerId == request.auth.uid
+        && incoming().status == 'available'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(listingId)
+        && isVerifiedUser()
+        && isValidMarketListing(incoming())
+        && existing().status != 'sold'
+        && incoming().sellerId == existing().sellerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isOwner(existing().sellerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'priceTzs', 'category', 'city', 'status', 'updatedAt'
+            ])
+          ) || (
+            existing().status == 'available'
+            && incoming().status == 'reserved'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(listingId) && isVerifiedUser() && isOwner(existing().sellerId);
+    }
+
+    match /communities/{communityId} {
+      allow get: if isValidId(communityId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+      allow create: if isValidId(communityId)
+        && isVerifiedUser()
+        && isValidCommunity(incoming())
+        && incoming().creatorId == request.auth.uid
+        && incoming().memberCount == 1
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(communityId) && isVerifiedUser() && isOwner(existing().creatorId);
+
+      match /messages/{messageId} {
+        allow get: if isValidId(communityId) && isValidId(messageId) && existing().visibility == 'public';
+        allow list: if existing().visibility == 'public';
+        allow create: if isValidId(communityId)
+          && isValidId(messageId)
+          && isVerifiedUser()
+          && isValidCommunityMessage(incoming(), communityId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/communities/$(communityId))
+          && get(/databases/$(database)/documents/communities/$(communityId)).data.visibility == 'public';
+        allow update: if false;
+        allow delete: if isValidId(communityId) && isValidId(messageId) && isVerifiedUser() && isOwner(existing().senderId);
+      }
+    }
+
+    match /serviceRequests/{requestId} {
+      allow get: if isValidId(requestId) && isVerifiedUser() && existing().userId == request.auth.uid;
+      allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
+      allow create: if isValidId(requestId)
+        && isVerifiedUser()
+        && isValidServiceRequest(incoming())
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(requestId) && isVerifiedUser() && isOwner(existing().userId) && existing().status == 'pending';
+    }
+
+    // Administrative role registry: strictly blocked from all client SDK access.
+    // Managed exclusively via server-side Admin SDK / Firebase Console.
+    match /admins/{userId} {
+      allow read, write: if false;
+    }
+  }
+}

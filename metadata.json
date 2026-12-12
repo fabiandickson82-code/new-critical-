@@ -1,0 +1,6 @@
+{
+  "name": "CRITICAL",
+  "description": "One App. Endless Possibilities. An African Super App starting in Tanzania, designed to expand across East Africa and beyond.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
