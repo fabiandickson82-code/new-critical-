@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
@@ -80,6 +80,7 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
+  const previousAuthUid = useRef<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseOnline, setFirebaseOnline] = useState(true);
@@ -138,15 +139,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [preferences.language]);
 
   useEffect(() => {
+    if (!authReady) return;
+    const storageKey = user ? `${STORAGE_KEY}:${user.uid}` : STORAGE_KEY;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
+      localStorage.setItem(storageKey, JSON.stringify(preferences));
     } catch {
       // Ignore storage quota errors
     }
-  }, [preferences]);
+  }, [preferences, user, authReady]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      setAuthReady(false);
+      const previousUid = previousAuthUid.current;
+      if (firebaseUser && previousUid && previousUid !== firebaseUser.uid) {
+        setPreferences(DEFAULT_PREFERENCES);
+      }
+      if (firebaseUser) {
+        previousAuthUid.current = firebaseUser.uid;
+      } else if (previousUid) {
+        setPreferences(DEFAULT_PREFERENCES);
+        previousAuthUid.current = null;
+      }
       setUser(firebaseUser);
       if (firebaseUser) {
         const userRef = doc(db, 'users', firebaseUser.uid);
@@ -172,7 +186,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }
             setPreferences(merged);
           } else {
-            const local = readLocalPreferences();
+            // A new account must never inherit another account's browser preferences.
+            const local = DEFAULT_PREFERENCES;
             const displayName = sanitizeString(
               firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'CRITICAL Member',
               LIMITS.DISPLAY_NAME_MAX,
