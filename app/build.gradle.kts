@@ -6,6 +6,25 @@ val googleWebClientId = providers.gradleProperty("GOOGLE_WEB_CLIENT_ID")
     .orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID"))
     .orElse("")
 
+val releaseStoreFilePath = providers.gradleProperty("CRITICAL_RELEASE_STORE_FILE")
+    .orElse(providers.environmentVariable("CRITICAL_RELEASE_STORE_FILE"))
+    .orNull
+val releaseStorePasswordValue = providers.gradleProperty("CRITICAL_RELEASE_STORE_PASSWORD")
+    .orElse(providers.environmentVariable("CRITICAL_RELEASE_STORE_PASSWORD"))
+    .orNull
+val releaseKeyAliasValue = providers.gradleProperty("CRITICAL_RELEASE_KEY_ALIAS")
+    .orElse(providers.environmentVariable("CRITICAL_RELEASE_KEY_ALIAS"))
+    .orNull
+val releaseKeyPasswordValue = providers.gradleProperty("CRITICAL_RELEASE_KEY_PASSWORD")
+    .orElse(providers.environmentVariable("CRITICAL_RELEASE_KEY_PASSWORD"))
+    .orNull
+val releaseSigningConfigured = listOf(
+    releaseStoreFilePath,
+    releaseStorePasswordValue,
+    releaseKeyAliasValue,
+    releaseKeyPasswordValue,
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.aistudio.critical.tzmkpq"
     compileSdk = 36
@@ -27,6 +46,21 @@ android {
         buildConfig = true
     }
 
+    if (releaseSigningConfigured) {
+        signingConfigs {
+            create("release") {
+                val keystore = file(releaseStoreFilePath!!)
+                require(keystore.isFile) {
+                    "CRITICAL_RELEASE_STORE_FILE must point to an existing protected keystore file."
+                }
+                storeFile = keystore
+                storePassword = releaseStorePasswordValue
+                keyAlias = releaseKeyAliasValue
+                keyPassword = releaseKeyPasswordValue
+            }
+        }
+    }
+
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
@@ -34,7 +68,12 @@ android {
         }
         release {
             isMinifyEnabled = false
-            // Release builds remain unsigned until a protected production signing key is configured.
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            } else {
+                // Intentionally unsigned until all protected signing inputs are supplied.
+                signingConfig = null
+            }
         }
     }
 
