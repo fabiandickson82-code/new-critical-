@@ -4,6 +4,7 @@ import {
   doc,
   limit,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   serverTimestamp,
@@ -106,6 +107,7 @@ export function subscribeToPosts(
   const q = query(
     collection(db, 'posts'),
     where('visibility', '==', 'public'),
+    orderBy('createdAt', 'desc'),
     limit(30),
   );
   return onSnapshot(
@@ -116,7 +118,7 @@ export function subscribeToPosts(
           id: d.id,
           ...(d.data() as Omit<FeedPost, 'id'>),
         }))
-        .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+        ;
       onData(items);
     },
     (error) => {
@@ -194,6 +196,7 @@ export function subscribeToVideos(
   const q = query(
     collection(db, 'videos'),
     where('visibility', '==', 'public'),
+    orderBy('createdAt', 'desc'),
     limit(30),
   );
   return onSnapshot(
@@ -204,7 +207,7 @@ export function subscribeToVideos(
           id: d.id,
           ...(d.data() as Omit<VideoItem, 'id'>),
         }))
-        .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+        ;
       onData(items);
     },
     (error) => {
@@ -288,6 +291,7 @@ export function subscribeToListings(
   const q = query(
     collection(db, 'listings'),
     where('visibility', '==', 'public'),
+    orderBy('createdAt', 'desc'),
     limit(30),
   );
   return onSnapshot(
@@ -298,7 +302,7 @@ export function subscribeToListings(
           id: d.id,
           ...(d.data() as Omit<MarketListing, 'id'>),
         }))
-        .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+        ;
       onData(items);
     },
     (error) => {
@@ -376,6 +380,7 @@ export function subscribeToCommunities(
   const q = query(
     collection(db, 'communities'),
     where('visibility', '==', 'public'),
+    orderBy('createdAt', 'desc'),
     limit(25),
   );
   return onSnapshot(
@@ -386,7 +391,7 @@ export function subscribeToCommunities(
           id: d.id,
           ...(d.data() as Omit<Community, 'id'>),
         }))
-        .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+        ;
       onData(items);
     },
     (error) => {
@@ -438,6 +443,7 @@ export function subscribeToMessages(
   const q = query(
     collection(db, 'communities', communityId, 'messages'),
     where('visibility', '==', 'public'),
+    orderBy('createdAt', 'asc'),
     limit(80),
   );
   return onSnapshot(
@@ -448,7 +454,7 @@ export function subscribeToMessages(
           id: d.id,
           ...(d.data() as Omit<CommunityMessage, 'id'>),
         }))
-        .sort((a, b) => (a.createdAt?.toMillis?.() ?? 0) - (b.createdAt?.toMillis?.() ?? 0));
+        ;
       onData(items);
     },
     (error) => {
@@ -495,6 +501,7 @@ export function subscribeToServiceRequests(
   const q = query(
     collection(db, 'serviceRequests'),
     where('userId', '==', userId),
+    orderBy('createdAt', 'desc'),
     limit(20),
   );
   return onSnapshot(
@@ -505,7 +512,7 @@ export function subscribeToServiceRequests(
           id: d.id,
           ...(d.data() as Omit<ServiceRequestItem, 'id'>),
         }))
-        .sort((a, b) => (b.createdAt?.toMillis?.() ?? 0) - (a.createdAt?.toMillis?.() ?? 0));
+        ;
       onData(items);
     },
     (error) => {
