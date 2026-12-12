@@ -41,9 +41,9 @@ const DEFAULT_PREFERENCES: UserPreferences = {
 
 const STORAGE_KEY = 'critical_user_preferences_v1';
 
-function readLocalPreferences(): UserPreferences {
+function readLocalPreferences(storageKey = STORAGE_KEY): UserPreferences {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return DEFAULT_PREFERENCES;
     const parsed = JSON.parse(raw) as Partial<UserPreferences>;
     return {
@@ -152,6 +152,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       setAuthReady(false);
       const previousUid = previousAuthUid.current;
+      // Restore only the active account's preferences (or guest preferences after sign-out).
+      setPreferences(readLocalPreferences(firebaseUser ? `${STORAGE_KEY}:${firebaseUser.uid}` : STORAGE_KEY));
       if (firebaseUser && previousUid && previousUid !== firebaseUser.uid) {
         setPreferences(DEFAULT_PREFERENCES);
       }
@@ -187,7 +189,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setPreferences(merged);
           } else {
             // A new account must never inherit another account's browser preferences.
-            const local = DEFAULT_PREFERENCES;
+            const local = readLocalPreferences(`${STORAGE_KEY}:${firebaseUser.uid}`);
             const displayName = sanitizeString(
               firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'CRITICAL Member',
               LIMITS.DISPLAY_NAME_MAX,
