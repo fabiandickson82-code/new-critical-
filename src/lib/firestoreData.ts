@@ -137,6 +137,7 @@ export async function createPost(params: {
   body: string;
   city: string;
 }) {
+  const user = requireVerifiedUser();
   const title = sanitizeString(params.title, LIMITS.POST_TITLE_MAX);
   const body = sanitizeString(params.body, LIMITS.POST_BODY_MAX);
   const city = sanitizeString(params.city || 'Dar es Salaam', LIMITS.CITY_MAX);
@@ -148,7 +149,7 @@ export async function createPost(params: {
 
   try {
     await addDoc(collection(db, 'posts'), {
-      authorId: params.authorId,
+      authorId: user.uid,
       authorName,
       category: params.category,
       title,
@@ -226,6 +227,7 @@ export async function createVideo(params: {
   thumbnailUrl: string;
   videoUrl?: string;
 }) {
+  const user = requireVerifiedUser();
   const title = sanitizeString(params.title, LIMITS.VIDEO_TITLE_MAX);
   const city = sanitizeString(params.city || 'Arusha', LIMITS.CITY_MAX);
   const creatorName = sanitizeString(params.creatorName || 'CRITICAL Creator', LIMITS.DISPLAY_NAME_MAX);
@@ -240,7 +242,7 @@ export async function createVideo(params: {
 
   try {
     await addDoc(collection(db, 'videos'), {
-      creatorId: params.creatorId,
+      creatorId: user.uid,
       creatorName,
       title,
       category: params.category,
@@ -319,6 +321,7 @@ export async function createListing(params: {
   city: string;
   imageUrl: string;
 }) {
+  const user = requireVerifiedUser();
   const title = sanitizeString(params.title, LIMITS.LISTING_TITLE_MAX);
   const description = sanitizeString(params.description, LIMITS.LISTING_DESC_MAX);
   const city = sanitizeString(params.city || 'Dar es Salaam', LIMITS.CITY_MAX);
@@ -333,7 +336,7 @@ export async function createListing(params: {
 
   try {
     await addDoc(collection(db, 'listings'), {
-      sellerId: params.sellerId,
+      sellerId: user.uid,
       sellerName: sanitizeString(params.sellerName || 'CRITICAL Seller', LIMITS.DISPLAY_NAME_MAX),
       title,
       description,
@@ -550,12 +553,13 @@ export async function createServiceRequest(params: {
 }
 
 export async function seedStarterEastAfricaData(userId: string, displayName: string) {
+  const user = requireVerifiedUser();
   const batch = writeBatch(db);
   const safeName = sanitizeString(displayName || 'CRITICAL Creator', LIMITS.DISPLAY_NAME_MAX);
 
   const post1 = doc(collection(db, 'posts'));
   batch.set(post1, {
-    authorId: userId,
+    authorId: user.uid,
     authorName: safeName,
     category: 'innovation',
     title: 'Dar es Salaam Tech & Solar Makers Meetup',
@@ -583,7 +587,7 @@ export async function seedStarterEastAfricaData(userId: string, displayName: str
 
   const video1 = doc(collection(db, 'videos'));
   batch.set(video1, {
-    creatorId: userId,
+    creatorId: user.uid,
     creatorName: safeName,
     title: 'Inside Arusha’s New Creative Co-Work Courtyard',
     category: 'creators',
@@ -611,7 +615,7 @@ export async function seedStarterEastAfricaData(userId: string, displayName: str
 
   const listing1 = doc(collection(db, 'listings'));
   batch.set(listing1, {
-    sellerId: userId,
+    sellerId: user.uid,
     sellerName: safeName,
     title: 'Handcrafted Maasai Beaded Leather Tote & Kitenge Wrap',
     description: 'Full-grain Tanzanian leather tote paired with woven Kitenge cotton fabric. Made in Arusha.',
