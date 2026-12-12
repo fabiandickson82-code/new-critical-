@@ -49,6 +49,5 @@ tasks.named("preBuild").configure {
 }
 
 dependencies {
-    // The existing CRITICAL React app is packaged as local web assets.
-    // Keep native dependencies minimal until native integrations are introduced and tested.
+    implementation("androidx.webkit:webkit:1.13.0")
 }
