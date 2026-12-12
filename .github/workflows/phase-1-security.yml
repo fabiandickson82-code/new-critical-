@@ -36,6 +36,25 @@ jobs:
       - name: Production build
         run: npm run build
 
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.12.1
+
+      - name: Build Android debug APK
+        run: gradle :app:assembleDebug
+
       - name: Firestore security rules tests
         run: npm run test:rules
         env:
