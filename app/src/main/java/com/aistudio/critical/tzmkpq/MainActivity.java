@@ -19,7 +19,7 @@ public final class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
 
         assetLoader = new WebViewAssetLoader.Builder()
-                .addPathHandler("/", new WebViewAssetLoader.AssetsPathHandler(this, "web"))
+                .addPathHandler("/", new WebViewAssetLoader.AssetsPathHandler(this))
                 .build();
 
         webView = new WebView(this);
