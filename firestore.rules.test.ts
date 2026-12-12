@@ -385,7 +385,7 @@ describe('CRITICAL Firestore Security Rules', () => {
       }),
     );
   });
-}
+
   it('requires one verified-user like/view record per counter increment and records listing reservations', async () => {
     const aliceDb = verifiedAuth('alice', 'alice@example.com').firestore();
     const bobDb = verifiedAuth('bob', 'bob@example.com').firestore();
