@@ -97,7 +97,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'creatorId', 'creatorName', 'title', 'category', 'city',
-          'durationSec', 'thumbnailUrl', 'visibility', 'viewsCount', 'createdAt'
+          'durationSec', 'thumbnailUrl', 'videoUrl', 'visibility', 'viewsCount', 'createdAt'
         ])
         && isValidId(data.creatorId)
         && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
@@ -106,6 +106,7 @@ service cloud.firestore {
         && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
         && data.durationSec is int && data.durationSec >= 5 && data.durationSec <= 3600
         && data.thumbnailUrl is string && data.thumbnailUrl.size() >= 1 && data.thumbnailUrl.size() <= 500
+        && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() >= 1 && data.videoUrl.size() <= 500))
         && data.visibility == 'public'
         && data.viewsCount is int && data.viewsCount >= 0 && data.viewsCount <= 10000000
         && data.createdAt is timestamp;
