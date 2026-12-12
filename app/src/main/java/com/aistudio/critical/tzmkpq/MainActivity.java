@@ -15,6 +15,7 @@ import androidx.webkit.WebViewAssetLoader;
 
 public final class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST_CODE = 4107;
+    private static final String LOCAL_ASSET_HOST = "appassets.androidplatform.net";
 
     private WebView webView;
     private WebViewAssetLoader assetLoader;
@@ -37,6 +38,8 @@ public final class MainActivity extends Activity {
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        settings.setSupportMultipleWindows(false);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -44,7 +47,29 @@ public final class MainActivity extends Activity {
                     WebView view, WebResourceRequest request) {
                 return assetLoader.shouldInterceptRequest(request.getUrl());
             }
+
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                Uri uri = request.getUrl();
+
+                // Keep the privileged WebView on its packaged HTTPS origin only.
+                // External HTTPS links are handed to the system browser, never rendered
+                // inside the app's JavaScript-enabled WebView.
+                if ("https".equalsIgnoreCase(uri.getScheme())
+                        && !LOCAL_ASSET_HOST.equalsIgnoreCase(uri.getHost())) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                    } catch (Exception ignored) {
+                        // No browser is available; safely block the navigation.
+                    }
+                    return true;
+                }
+
+                return !"https".equalsIgnoreCase(uri.getScheme())
+                        || !LOCAL_ASSET_HOST.equalsIgnoreCase(uri.getHost());
+            }
         });
+
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onShowFileChooser(
@@ -67,7 +92,8 @@ public final class MainActivity extends Activity {
                 }
             }
         });
-        webView.loadUrl("https://appassets.androidplatform.net/index.html");
+
+        webView.loadUrl("https://" + LOCAL_ASSET_HOST + "/index.html");
     }
 
     @Override
