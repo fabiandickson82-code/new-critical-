@@ -22,12 +22,16 @@ Strengthen the existing CRITICAL application architecture and backend without re
 ## Phase 2 work plan
 
 ### 2.1 Architecture and contracts
+- [x] Add a dedicated Phase 2 CI workflow for TypeScript, backend API tests, and production build.
+- [x] Add a dedicated `npm run test:server` command for the Express/Gemini backend suite.
 - Map current frontend-to-backend calls and document each route, request shape, response shape, authentication requirement, and error code.
 - Define shared TypeScript request/response types for API boundaries.
 - Preserve existing endpoint behavior unless a compatibility-safe correction is justified and tested.
 
 ### 2.2 Backend validation and error handling
-- Centralize validation for JSON bodies, text lengths, language codes, optional history, and city context.
+- [x] Add a single API-boundary validator for message, supported language codes (en/sw/fr), history structure/size, and city context.
+- [x] Return stable validation error codes for invalid message, language, history, and context.
+- Centralize validation for remaining routes and JSON parser errors.
 - Reject malformed and oversized input consistently.
 - Keep provider diagnostics and secrets out of client responses and logs.
 - Add tests for malformed JSON, unexpected field types, boundary lengths, unknown language codes, and provider failure cases.
@@ -44,7 +48,9 @@ Strengthen the existing CRITICAL application architecture and backend without re
 - Do not add a production Redis/hosted dependency without confirming deployment support and credentials.
 
 ### 2.5 Firestore data access and query readiness
-- Review data access functions, pagination, ordering, indexes, and query limits.
+- [x] Move ordering of posts, videos, listings, communities, messages, and service requests into Firestore queries before applying limits; avoid sorting only the already-limited subset in the browser.
+- [x] Confirm existing composite indexes cover the visibility/createdAt feeds, community messages, and userId/createdAt service-request query patterns.
+- Review remaining data access functions, pagination, ordering, indexes, and query limits.
 - Identify repeated query logic and safe opportunities for reusable typed helpers.
 - Avoid broad schema migrations or destructive data changes.
 - Preserve existing Firestore collections and user data.
@@ -54,7 +60,7 @@ Strengthen the existing CRITICAL application architecture and backend without re
 - Distinguish liveness from readiness without exposing secrets or sensitive project details.
 - Keep client-safe Firebase configuration separate from server-only secrets.
 
-## Acceptance criteria
+## Phase 2 implementation log\n\n### Completed in the initial implementation pass\n- Express AI chat payload validation is centralized in `validateAiChatPayload()`; invalid language codes and malformed history/context are rejected instead of silently coerced.\n- Firestore list subscriptions now request deterministic chronological ordering from the server before limits are applied, reducing unnecessary client sorting and preventing arbitrary subsets from being sorted after retrieval.\n- Added focused unit coverage for valid normalization and invalid message/language/history/context payloads.\n- Added a dedicated backend test script and Phase 2 GitHub Actions workflow.\n\n### Verification status\n- CI is triggered by pushes to `phase-2/**`; no Phase 2 workflow result has been recorded yet. Do not mark these changes verified until the run completes.\n- No production database, Firebase rules, secrets, or user data were changed.\n\n## Acceptance criteria
 - Existing production web build and TypeScript checks pass.
 - Backend tests cover API validation, auth boundaries, rate limits, AI timeout/retry/fallback behavior, and safe errors.
 - Firestore/Storage emulator tests continue to pass.
