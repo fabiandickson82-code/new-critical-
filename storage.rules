@@ -12,8 +12,9 @@ service firebase.storage {
       return fileName.matches('^[a-zA-Z0-9_-]{1,100}$');
     }
 
-    // Public marketplace photos. Clients may create a new object only in
-    // their own namespace; overwrites are intentionally disabled.
+    // Public marketplace photos. Verified owners may upload only to their
+    // namespace. Storage Rules evaluate content uploads as create operations;
+    // update:false restricts metadata updates, not uploadBytes overwrites.
     match /users/{userId}/marketplace/{fileName} {
       allow get: if true;
       allow list: if false;
@@ -27,7 +28,8 @@ service firebase.storage {
     }
 
     // Public creator videos. Keep the upload limit explicit to prevent
-    // unbounded storage consumption from client uploads.
+    // unbounded storage consumption from client uploads. Upload paths use
+    // random UUIDs; strict immutability requires a server-side generation precondition.
     match /users/{userId}/videos/{fileName} {
       allow get: if true;
       allow list: if false;
