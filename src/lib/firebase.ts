@@ -68,20 +68,24 @@ export function handleFirestoreError(
     typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code || 'unknown')
       : 'unknown';
+  // Firestore paths alternate collection/document segments; redact document IDs.
+  const safePath = path
+    ? path.split('/').map((segment, index) => (index % 2 === 1 ? '[id]' : segment)).join('/')
+    : null;
   const errInfo: FirestoreErrorInfo = {
-    // Do not expose raw SDK messages: they may contain user data or document details.
+    // Do not expose raw SDK messages or document IDs in diagnostics.
     error: errorCode,
     authInfo: {
       isAuthenticated: Boolean(auth.currentUser),
     },
     operationType,
-    path,
+    path: safePath,
   };
   const safeError = JSON.stringify(errInfo);
   console.error('Firestore operation failed.', {
     code: errorCode,
     operationType,
-    path,
+    path: safePath,
     isAuthenticated: errInfo.authInfo.isAuthenticated,
   });
   throw new Error(safeError);
