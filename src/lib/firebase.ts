@@ -18,12 +18,26 @@ export async function testConnection(): Promise<boolean> {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code?: unknown }).code || '')
+        : '';
+
+    // These responses come from the server, so the network is reachable.
+    if (code === 'permission-denied' || code === 'not-found') return true;
+
+    // Treat offline, unavailable, and unknown failures as an unsuccessful check.
+    // This avoids reporting a healthy connection when Firebase is misconfigured.
+    if (
+      code === 'unavailable' ||
+      code === 'deadline-exceeded' ||
+      (error instanceof Error && error.message.toLowerCase().includes('client is offline'))
+    ) {
       return false;
     }
-    // Permission denied or missing test doc still confirms network reachability
-    return true;
+
+    console.error('Firebase connection check failed.', code || 'unknown-error');
+    return false;
   }
 }
 
@@ -41,15 +55,7 @@ export interface FirestoreErrorInfo {
   operationType: OperationType;
   path: string | null;
   authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
+    isAuthenticated: boolean;
   };
 }
 
@@ -58,25 +64,27 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null,
 ): never {
+  const errorCode =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || 'unknown')
+      : 'unknown';
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    // Do not expose raw SDK messages: they may contain user data or document details.
+    error: errorCode,
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
+      isAuthenticated: Boolean(auth.currentUser),
     },
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+  const safeError = JSON.stringify(errInfo);
+  console.error('Firestore operation failed.', {
+    code: errorCode,
+    operationType,
+    path,
+    isAuthenticated: errInfo.authInfo.isAuthenticated,
+  });
+  throw new Error(safeError);
 }
 
 export async function signInWithGoogle() {
