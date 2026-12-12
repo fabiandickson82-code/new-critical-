@@ -552,7 +552,7 @@ export async function createServiceRequest(params: {
   }
 }
 
-export async function seedStarterEastAfricaData(userId: string, displayName: string) {
+export async function seedStarterEastAfricaData(_userId: string, displayName: string) {
   const user = requireVerifiedUser();
   const batch = writeBatch(db);
   const safeName = sanitizeString(displayName || 'CRITICAL Creator', LIMITS.DISPLAY_NAME_MAX);
