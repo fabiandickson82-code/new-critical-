@@ -11,6 +11,7 @@ import {
 } from '../../lib/firestoreData';
 import { LIMITS } from '../../lib/validation';
 import { formatNumber, translateError } from '../../lib/i18n';
+import { uploadUserMedia } from '../../lib/mediaUpload';
 
 const THUMBNAIL_PRESETS = [
   '/src/assets/images/video_arusha_creator_1795694355616.jpg',
@@ -33,6 +34,8 @@ export const VideosTab: React.FC = () => {
   const [durationSec, setDurationSec] = useState('45');
   const [thumbnailUrl, setThumbnailUrl] = useState(THUMBNAIL_PRESETS[0]);
   const [submitting, setSubmitting] = useState(false);
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
   const [activeVideo, setActiveVideo] = useState<VideoItem | null>(null);
 
@@ -62,8 +65,11 @@ export const VideosTab: React.FC = () => {
       await signIn();
       return;
     }
+    if (!videoFile) return;
     setSubmitting(true);
+    setUploadProgress(null);
     try {
+      const uploadedVideo = await uploadUserMedia(user.uid, videoFile, 'videos', setUploadProgress);
       await createVideo({
         creatorId: user.uid,
         creatorName: user.displayName || user.email?.split('@')[0] || 'CRITICAL Creator',
@@ -72,8 +78,11 @@ export const VideosTab: React.FC = () => {
         city,
         durationSec: Number(durationSec) || 30,
         thumbnailUrl,
+        videoUrl: uploadedVideo.downloadUrl,
       });
       setTitle('');
+      setVideoFile(null);
+      setUploadProgress(null);
       setComposerOpen(false);
     } catch (err) {
       setError(translateError(err, preferences.language));
@@ -217,6 +226,28 @@ export const VideosTab: React.FC = () => {
             </select>
           </div>
 
+          <div className="space-y-2 sm:col-span-3">
+            <label className="block text-xs font-medium text-[var(--text-secondary)]" htmlFor="creator-video">
+              Video file (MP4 or WebM · max 100 MB)
+            </label>
+            <input
+              id="creator-video"
+              type="file"
+              accept="video/mp4,video/webm"
+              required
+              onChange={(e) => setVideoFile(e.target.files?.[0] || null)}
+              className="block w-full text-xs text-[var(--text-secondary)] file:mr-3 file:min-h-[40px] file:px-3 file:rounded-lg file:border file:border-[var(--border-hairline)] file:bg-[var(--bg-canvas)]"
+            />
+            {videoFile && (
+              <p className="text-xs text-[var(--text-secondary)]">{videoFile.name}</p>
+            )}
+            {uploadProgress !== null && (
+              <p className="text-xs text-[var(--text-secondary)]" role="status">
+                Uploading video: {Math.round(uploadProgress)}%
+              </p>
+            )}
+          </div>
+
           <button
             type="submit"
             disabled={submitting}
@@ -341,13 +372,24 @@ export const VideosTab: React.FC = () => {
         >
           <div className="max-w-md w-full rounded-3xl overflow-hidden bg-[var(--bg-surface)] border border-[var(--border-hairline)]">
             <div className="relative aspect-[9/12] bg-black">
-              <img
-                src={activeVideo.thumbnailUrl}
-                alt={activeVideo.title}
-                referrerPolicy="no-referrer"
-                className="w-full h-full object-cover opacity-90"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/40 p-5 flex flex-col justify-between text-white">
+              {activeVideo.videoUrl ? (
+                <video
+                  src={activeVideo.videoUrl}
+                  poster={activeVideo.thumbnailUrl}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className="w-full h-full object-contain"
+                />
+              ) : (
+                <img
+                  src={activeVideo.thumbnailUrl}
+                  alt={activeVideo.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover opacity-90"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/40 p-5 flex flex-col justify-between text-white pointer-events-none">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-mono-num">
                     {activeVideo.city} ·{' '}
@@ -358,7 +400,7 @@ export const VideosTab: React.FC = () => {
                     type="button"
                     onClick={() => setActiveVideo(null)}
                     aria-label={t.videos.closeVideoAria}
-                    className="min-h-[44px] min-w-[44px] rounded-full bg-black/50 flex items-center justify-center"
+                    className="pointer-events-auto min-h-[44px] min-w-[44px] rounded-full bg-black/50 flex items-center justify-center"
                   >
                     <X className="w-5 h-5" />
                   </button>

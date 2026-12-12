@@ -11,7 +11,9 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "lint:rules": "eslint firestore.rules",
-    "test:rules": "firebase emulators:exec --only firestore \"vitest run firestore.rules.test.ts\""
+    "test:rules": "npx --yes firebase-tools emulators:exec --only firestore --project critical-rules-test \"npx vitest run firestore.rules.test.ts\"",
+    "audit:reserved": "tsx scripts/audit-reserved-listings.ts",
+    "test:storage": "npx --yes firebase-tools emulators:exec --only storage --project critical-storage-test \"npx vitest run storage.rules.test.ts\""
   },
   "dependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

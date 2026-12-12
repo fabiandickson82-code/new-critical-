@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import {
@@ -41,9 +41,9 @@ const DEFAULT_PREFERENCES: UserPreferences = {
 
 const STORAGE_KEY = 'critical_user_preferences_v1';
 
-function readLocalPreferences(): UserPreferences {
+function readLocalPreferences(storageKey = STORAGE_KEY): UserPreferences {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(storageKey);
     if (!raw) return DEFAULT_PREFERENCES;
     const parsed = JSON.parse(raw) as Partial<UserPreferences>;
     return {
@@ -80,6 +80,8 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
+  const previousAuthUid = useRef<string | null>(null);
+  const authGeneration = useRef(0);
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [firebaseOnline, setFirebaseOnline] = useState(true);
@@ -138,20 +140,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [preferences.language]);
 
   useEffect(() => {
+    if (!authReady) return;
+    const storageKey = user ? `${STORAGE_KEY}:${user.uid}` : STORAGE_KEY;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(preferences));
+      localStorage.setItem(storageKey, JSON.stringify(preferences));
     } catch {
       // Ignore storage quota errors
     }
-  }, [preferences]);
+  }, [preferences, user, authReady]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
+      const generation = ++authGeneration.current;
+      const isCurrentAuthEvent = () => generation === authGeneration.current;
+      setAuthReady(false);
+      const previousUid = previousAuthUid.current;
+      // Restore only the active account's preferences (or guest preferences after sign-out).
+      setPreferences(readLocalPreferences(firebaseUser ? `${STORAGE_KEY}:${firebaseUser.uid}` : STORAGE_KEY));
+      if (firebaseUser && previousUid && previousUid !== firebaseUser.uid) {
+        setPreferences(DEFAULT_PREFERENCES);
+      }
+      if (firebaseUser) {
+        previousAuthUid.current = firebaseUser.uid;
+      } else if (previousUid) {
+        setPreferences(DEFAULT_PREFERENCES);
+        previousAuthUid.current = null;
+      }
       setUser(firebaseUser);
       if (firebaseUser) {
         const userRef = doc(db, 'users', firebaseUser.uid);
         try {
           const snap = await getDoc(userRef);
+          if (!isCurrentAuthEvent()) return;
           if (snap.exists()) {
             const data = snap.data();
             const merged: UserPreferences = {
@@ -167,12 +187,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             };
             // Load public profile bio if present
             const profileSnap = await getDoc(doc(db, 'profiles', firebaseUser.uid));
+            if (!isCurrentAuthEvent()) return;
             if (profileSnap.exists() && typeof profileSnap.data().bio === 'string') {
               merged.bio = profileSnap.data().bio;
             }
             setPreferences(merged);
           } else {
-            const local = readLocalPreferences();
+            // A new account must never inherit another account's browser preferences.
+            const local = readLocalPreferences(`${STORAGE_KEY}:${firebaseUser.uid}`);
             const displayName = sanitizeString(
               firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'CRITICAL Member',
               LIMITS.DISPLAY_NAME_MAX,
@@ -204,13 +226,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             }
           }
         } catch (err) {
-          console.error('Error syncing user account:', err);
+          if (isCurrentAuthEvent()) {
+            const code =
+              typeof err === 'object' && err !== null && 'code' in err
+                ? String((err as { code?: unknown }).code || 'unknown')
+                : 'unknown';
+            console.error('Error syncing user account.', code);
+          }
         }
       }
-      setAuthReady(true);
+      if (isCurrentAuthEvent()) setAuthReady(true);
     });
 
-    return () => unsubscribe();
+    return () => {
+      authGeneration.current += 1;
+      unsubscribe();
+    };
   }, []);
 
   const updatePreferences = useCallback(
@@ -269,7 +300,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       await signInWithGoogle();
     } catch (err) {
-      console.error('Google sign-in failed:', err);
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || 'unknown')
+          : 'unknown';
+      console.error('Google sign-in failed.', code);
       setAuthError(getDictionary(preferences.language).auth.signInFailed);
     }
   }, [preferences.language]);
@@ -279,7 +314,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       await signOutUser();
     } catch (err) {
-      console.error('Sign-out failed:', err);
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || 'unknown')
+          : 'unknown';
+      console.error('Sign-out failed.', code);
       setAuthError(getDictionary(preferences.language).auth.signOutFailed);
     }
   }, [preferences.language]);

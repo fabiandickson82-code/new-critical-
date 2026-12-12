@@ -5,19 +5,28 @@ import {
   limit,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   Timestamp,
   updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { LIMITS, sanitizeString } from './validation';
 
 export type PostCategory = 'community' | 'innovation' | 'commerce' | 'mobility';
 export type VideoCategory = 'creators' | 'tech' | 'culture' | 'business';
 export type ListingCategory = 'fashion' | 'food' | 'electronics' | 'services';
 export type ServiceType = 'mobile_money' | 'utility_bill' | 'transit_pass' | 'airtime';
+
+function requireVerifiedUser() {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('AUTH_VERIFIED_REQUIRED');
+  }
+  return user;
+}
 
 export interface FeedPost {
   id: string;
@@ -40,6 +49,7 @@ export interface VideoItem {
   city: string;
   durationSec: number;
   thumbnailUrl: string;
+  videoUrl?: string;
   viewsCount: number;
   createdAt?: Timestamp | null;
 }
@@ -55,6 +65,7 @@ export interface MarketListing {
   city: string;
   imageUrl: string;
   status: 'available' | 'reserved' | 'sold';
+  reservedBy?: string;
   createdAt?: Timestamp | null;
 }
 
@@ -126,6 +137,7 @@ export async function createPost(params: {
   body: string;
   city: string;
 }) {
+  const user = requireVerifiedUser();
   const title = sanitizeString(params.title, LIMITS.POST_TITLE_MAX);
   const body = sanitizeString(params.body, LIMITS.POST_BODY_MAX);
   const city = sanitizeString(params.city || 'Dar es Salaam', LIMITS.CITY_MAX);
@@ -137,7 +149,7 @@ export async function createPost(params: {
 
   try {
     await addDoc(collection(db, 'posts'), {
-      authorId: params.authorId,
+      authorId: user.uid,
       authorName,
       category: params.category,
       title,
@@ -153,14 +165,25 @@ export async function createPost(params: {
   }
 }
 
-export async function likePost(postId: string, currentLikes: number) {
+export async function likePost(postId: string, _currentLikes: number) {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) throw new Error('AUTH_VERIFIED_REQUIRED');
+  const postRef = doc(db, 'posts', postId);
+  const likeRef = doc(db, 'posts', postId, 'likes', user.uid);
   try {
-    await updateDoc(doc(db, 'posts', postId), {
-      likesCount: currentLikes + 1,
-      updatedAt: serverTimestamp(),
+    await runTransaction(db, async (transaction) => {
+      const [postSnap, likeSnap] = await Promise.all([
+        transaction.get(postRef),
+        transaction.get(likeRef),
+      ]);
+      if (!postSnap.exists()) throw new Error('POST_NOT_FOUND');
+      if (likeSnap.exists()) return;
+      const likesCount = Number(postSnap.data().likesCount || 0);
+      transaction.set(likeRef, { userId: user.uid, createdAt: serverTimestamp() });
+      transaction.update(postRef, { likesCount: likesCount + 1, updatedAt: serverTimestamp() });
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `posts/${postId}`);
+    handleFirestoreError(err, OperationType.UPDATE, `posts/${postId}/likes`);
   }
 }
 
@@ -202,7 +225,9 @@ export async function createVideo(params: {
   city: string;
   durationSec: number;
   thumbnailUrl: string;
+  videoUrl?: string;
 }) {
+  const user = requireVerifiedUser();
   const title = sanitizeString(params.title, LIMITS.VIDEO_TITLE_MAX);
   const city = sanitizeString(params.city || 'Arusha', LIMITS.CITY_MAX);
   const creatorName = sanitizeString(params.creatorName || 'CRITICAL Creator', LIMITS.DISPLAY_NAME_MAX);
@@ -217,13 +242,14 @@ export async function createVideo(params: {
 
   try {
     await addDoc(collection(db, 'videos'), {
-      creatorId: params.creatorId,
+      creatorId: user.uid,
       creatorName,
       title,
       category: params.category,
       city,
       durationSec,
       thumbnailUrl: sanitizeString(params.thumbnailUrl, 500),
+      ...(params.videoUrl ? { videoUrl: sanitizeString(params.videoUrl, 500) } : {}),
       visibility: 'public',
       viewsCount: 0,
       createdAt: serverTimestamp(),
@@ -233,13 +259,25 @@ export async function createVideo(params: {
   }
 }
 
-export async function incrementVideoView(videoId: string, currentViews: number) {
+export async function incrementVideoView(videoId: string, _currentViews: number) {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) throw new Error('AUTH_VERIFIED_REQUIRED');
+  const videoRef = doc(db, 'videos', videoId);
+  const viewRef = doc(db, 'videos', videoId, 'views', user.uid);
   try {
-    await updateDoc(doc(db, 'videos', videoId), {
-      viewsCount: currentViews + 1,
+    await runTransaction(db, async (transaction) => {
+      const [videoSnap, viewSnap] = await Promise.all([
+        transaction.get(videoRef),
+        transaction.get(viewRef),
+      ]);
+      if (!videoSnap.exists()) throw new Error('VIDEO_NOT_FOUND');
+      if (viewSnap.exists()) return;
+      const viewsCount = Number(videoSnap.data().viewsCount || 0);
+      transaction.set(viewRef, { userId: user.uid, createdAt: serverTimestamp() });
+      transaction.update(videoRef, { viewsCount: viewsCount + 1 });
     });
   } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `videos/${videoId}`);
+    handleFirestoreError(err, OperationType.UPDATE, `videos/${videoId}/views`);
   }
 }
 
@@ -283,6 +321,7 @@ export async function createListing(params: {
   city: string;
   imageUrl: string;
 }) {
+  const user = requireVerifiedUser();
   const title = sanitizeString(params.title, LIMITS.LISTING_TITLE_MAX);
   const description = sanitizeString(params.description, LIMITS.LISTING_DESC_MAX);
   const city = sanitizeString(params.city || 'Dar es Salaam', LIMITS.CITY_MAX);
@@ -297,7 +336,7 @@ export async function createListing(params: {
 
   try {
     await addDoc(collection(db, 'listings'), {
-      sellerId: params.sellerId,
+      sellerId: user.uid,
       sellerName: sanitizeString(params.sellerName || 'CRITICAL Seller', LIMITS.DISPLAY_NAME_MAX),
       title,
       description,
@@ -316,11 +355,15 @@ export async function createListing(params: {
 }
 
 export async function updateListingStatus(listingId: string, status: 'reserved' | 'sold') {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) throw new Error('AUTH_VERIFIED_REQUIRED');
   try {
-    await updateDoc(doc(db, 'listings', listingId), {
-      status,
-      updatedAt: serverTimestamp(),
-    });
+    const listingRef = doc(db, 'listings', listingId);
+    if (status === 'reserved') {
+      await updateDoc(listingRef, { status, reservedBy: user.uid, updatedAt: serverTimestamp() });
+    } else {
+      await updateDoc(listingRef, { status, updatedAt: serverTimestamp() });
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, `listings/${listingId}`);
   }
@@ -362,6 +405,7 @@ export async function createCommunity(params: {
   topic: string;
   city: string;
 }) {
+  const user = requireVerifiedUser();
   const name = sanitizeString(params.name, LIMITS.COMMUNITY_NAME_MAX);
   const topic = sanitizeString(params.topic, LIMITS.COMMUNITY_TOPIC_MAX);
   const city = sanitizeString(params.city || 'Dar es Salaam', LIMITS.CITY_MAX);
@@ -372,7 +416,7 @@ export async function createCommunity(params: {
 
   try {
     const docRef = await addDoc(collection(db, 'communities'), {
-      creatorId: params.creatorId,
+      creatorId: user.uid,
       name,
       topic,
       city,
@@ -423,6 +467,7 @@ export async function sendCommunityMessage(params: {
   senderName: string;
   text: string;
 }) {
+  const user = requireVerifiedUser();
   const text = sanitizeString(params.text, LIMITS.MESSAGE_TEXT_MAX);
   if (text.length < LIMITS.MESSAGE_TEXT_MIN) {
     throw new Error('VALIDATION_MESSAGE_EMPTY');
@@ -431,7 +476,7 @@ export async function sendCommunityMessage(params: {
   try {
     await addDoc(collection(db, 'communities', params.communityId, 'messages'), {
       communityId: params.communityId,
-      senderId: params.senderId,
+      senderId: user.uid,
       senderName: sanitizeString(params.senderName || 'CRITICAL Member', LIMITS.DISPLAY_NAME_MAX),
       text,
       visibility: 'public',
@@ -480,6 +525,7 @@ export async function createServiceRequest(params: {
   amountTzs: number;
   reference: string;
 }) {
+  const user = requireVerifiedUser();
   const recipient = sanitizeString(params.recipient, LIMITS.SERVICE_RECIPIENT_MAX);
   const reference = sanitizeString(params.reference || 'CRITICAL Pay', LIMITS.SERVICE_REF_MAX);
   const amountTzs = Math.min(
@@ -493,7 +539,7 @@ export async function createServiceRequest(params: {
 
   try {
     await addDoc(collection(db, 'serviceRequests'), {
-      userId: params.userId,
+      userId: user.uid,
       serviceType: params.serviceType,
       recipient,
       amountTzs,
@@ -506,13 +552,14 @@ export async function createServiceRequest(params: {
   }
 }
 
-export async function seedStarterEastAfricaData(userId: string, displayName: string) {
+export async function seedStarterEastAfricaData(_userId: string, displayName: string) {
+  const user = requireVerifiedUser();
   const batch = writeBatch(db);
   const safeName = sanitizeString(displayName || 'CRITICAL Creator', LIMITS.DISPLAY_NAME_MAX);
 
   const post1 = doc(collection(db, 'posts'));
   batch.set(post1, {
-    authorId: userId,
+    authorId: user.uid,
     authorName: safeName,
     category: 'innovation',
     title: 'Dar es Salaam Tech & Solar Makers Meetup',
@@ -526,7 +573,7 @@ export async function seedStarterEastAfricaData(userId: string, displayName: str
 
   const post2 = doc(collection(db, 'posts'));
   batch.set(post2, {
-    authorId: userId,
+    authorId: user.uid,
     authorName: safeName,
     category: 'commerce',
     title: 'Direct Kilimanjaro Single-Origin Harvest Arrives',
@@ -540,7 +587,7 @@ export async function seedStarterEastAfricaData(userId: string, displayName: str
 
   const video1 = doc(collection(db, 'videos'));
   batch.set(video1, {
-    creatorId: userId,
+    creatorId: user.uid,
     creatorName: safeName,
     title: 'Inside Arusha’s New Creative Co-Work Courtyard',
     category: 'creators',
@@ -554,7 +601,7 @@ export async function seedStarterEastAfricaData(userId: string, displayName: str
 
   const video2 = doc(collection(db, 'videos'));
   batch.set(video2, {
-    creatorId: userId,
+    creatorId: user.uid,
     creatorName: safeName,
     title: 'Dar Waterfront Golden Hour: Commerce by Dhow & Fiber',
     category: 'business',
@@ -568,7 +615,7 @@ export async function seedStarterEastAfricaData(userId: string, displayName: str
 
   const listing1 = doc(collection(db, 'listings'));
   batch.set(listing1, {
-    sellerId: userId,
+    sellerId: user.uid,
     sellerName: safeName,
     title: 'Handcrafted Maasai Beaded Leather Tote & Kitenge Wrap',
     description: 'Full-grain Tanzanian leather tote paired with woven Kitenge cotton fabric. Made in Arusha.',
@@ -584,7 +631,7 @@ export async function seedStarterEastAfricaData(userId: string, displayName: str
 
   const listing2 = doc(collection(db, 'listings'));
   batch.set(listing2, {
-    sellerId: userId,
+    sellerId: user.uid,
     sellerName: safeName,
     title: 'Kilimanjaro Roast Coffee & Zanzibar Spice Pack',
     description: '500g medium-roast Arabica beans from Moshi paired with sun-dried Pemba cloves and cinnamon.',
@@ -600,7 +647,7 @@ export async function seedStarterEastAfricaData(userId: string, displayName: str
 
   const listing3 = doc(collection(db, 'listings'));
   batch.set(listing3, {
-    sellerId: userId,
+    sellerId: user.uid,
     sellerName: safeName,
     title: 'Solar Compact Power Bank & NFC Merchant Reader',
     description: 'Portable off-grid solar battery pack with contactless tap module for market vendors.',
@@ -616,7 +663,7 @@ export async function seedStarterEastAfricaData(userId: string, displayName: str
 
   const community1 = doc(collection(db, 'communities'));
   batch.set(community1, {
-    creatorId: userId,
+    creatorId: user.uid,
     name: 'Dar es Salaam Builders',
     topic: 'Mobile apps, fintech, logistics, and East African startups',
     city: 'Dar es Salaam',
@@ -627,7 +674,7 @@ export async function seedStarterEastAfricaData(userId: string, displayName: str
 
   const community2 = doc(collection(db, 'communities'));
   batch.set(community2, {
-    creatorId: userId,
+    creatorId: user.uid,
     name: 'East Africa Market Traders',
     topic: 'Cross-border shipping, wholesale sourcing, and TZS/KES pricing',
     city: 'Arusha',

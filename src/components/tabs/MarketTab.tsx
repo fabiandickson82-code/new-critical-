@@ -11,6 +11,7 @@ import {
 } from '../../lib/firestoreData';
 import { formatTzs, LIMITS } from '../../lib/validation';
 import { formatShortDate, translateError } from '../../lib/i18n';
+import { uploadUserMedia } from '../../lib/mediaUpload';
 
 const PRODUCT_IMAGES: Record<ListingCategory, string> = {
   fashion: '/src/assets/images/market_kitenge_crafts_1795694354624.jpg',
@@ -34,6 +35,8 @@ export const MarketTab: React.FC = () => {
   const [city, setCity] = useState(preferences.city || 'Dar es Salaam');
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
   const loadListings = () => {
     setLoading(true);
@@ -63,7 +66,11 @@ export const MarketTab: React.FC = () => {
     }
     setSubmitting(true);
     setNotice(null);
+    setUploadProgress(null);
     try {
+      const uploadedImage = imageFile
+        ? await uploadUserMedia(user.uid, imageFile, 'marketplace', setUploadProgress)
+        : null;
       await createListing({
         sellerId: user.uid,
         sellerName: user.displayName || user.email?.split('@')[0] || 'CRITICAL Seller',
@@ -72,10 +79,12 @@ export const MarketTab: React.FC = () => {
         priceTzs: Number(priceTzs) || 1000,
         category,
         city,
-        imageUrl: PRODUCT_IMAGES[category],
+        imageUrl: uploadedImage?.downloadUrl || PRODUCT_IMAGES[category],
       });
       setTitle('');
       setDescription('');
+      setImageFile(null);
+      setUploadProgress(null);
       setComposerOpen(false);
     } catch (err) {
       setError(translateError(err, preferences.language));
@@ -204,6 +213,27 @@ export const MarketTab: React.FC = () => {
             placeholder={t.market.descPlaceholder}
             className="w-full px-3.5 py-2.5 rounded-xl text-sm bg-[var(--bg-canvas)] border border-[var(--border-hairline)]"
           />
+
+          <div className="space-y-2">
+            <label className="block text-xs font-medium text-[var(--text-secondary)]" htmlFor="listing-image">
+              Product image (JPEG, PNG or WebP · max 5 MB)
+            </label>
+            <input
+              id="listing-image"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(e) => setImageFile(e.target.files?.[0] || null)}
+              className="block w-full text-xs text-[var(--text-secondary)] file:mr-3 file:min-h-[40px] file:px-3 file:rounded-lg file:border file:border-[var(--border-hairline)] file:bg-[var(--bg-canvas)]"
+            />
+            {imageFile && (
+              <p className="text-xs text-[var(--text-secondary)]">{imageFile.name}</p>
+            )}
+            {uploadProgress !== null && (
+              <p className="text-xs text-[var(--text-secondary)]" role="status">
+                Uploading image: {Math.round(uploadProgress)}%
+              </p>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
             <select

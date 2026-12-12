@@ -97,7 +97,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'creatorId', 'creatorName', 'title', 'category', 'city',
-          'durationSec', 'thumbnailUrl', 'visibility', 'viewsCount', 'createdAt'
+          'durationSec', 'thumbnailUrl', 'videoUrl', 'visibility', 'viewsCount', 'createdAt'
         ])
         && isValidId(data.creatorId)
         && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 80
@@ -106,6 +106,7 @@ service cloud.firestore {
         && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
         && data.durationSec is int && data.durationSec >= 5 && data.durationSec <= 3600
         && data.thumbnailUrl is string && data.thumbnailUrl.size() >= 1 && data.thumbnailUrl.size() <= 500
+        && (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() >= 1 && data.videoUrl.size() <= 500))
         && data.visibility == 'public'
         && data.viewsCount is int && data.viewsCount >= 0 && data.viewsCount <= 10000000
         && data.createdAt is timestamp;
@@ -120,7 +121,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'sellerId', 'sellerName', 'title', 'description', 'priceTzs',
           'category', 'city', 'imageUrl', 'status', 'visibility',
-          'createdAt', 'updatedAt'
+          'reservedBy', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.sellerId)
         && data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 80
@@ -131,6 +132,8 @@ service cloud.firestore {
         && data.city is string && data.city.size() >= 2 && data.city.size() <= 80
         && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500
         && data.status in ['available', 'reserved', 'sold']
+        && (!('reservedBy' in data) || (data.reservedBy is string && data.reservedBy.size() >= 1 && data.reservedBy.size() <= 128))
+        && (data.status != 'reserved' || ('reservedBy' in data))
         && data.visibility == 'public'
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -257,9 +260,28 @@ service cloud.firestore {
           ) || (
             incoming().likesCount == existing().likesCount + 1
             && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && !exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid))
+            && getAfter(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)).data.userId == request.auth.uid
           )
         );
       allow delete: if isValidId(postId) && isVerifiedUser() && isOwner(existing().authorId);
+
+      match /likes/{userId} {
+        allow get: if isVerifiedUser() && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(postId) && isValidId(userId)
+          && isVerifiedUser() && isOwner(userId)
+          && !exists(/databases/$(database)/documents/posts/$(postId)/likes/$(userId))
+          && exists(/databases/$(database)/documents/posts/$(postId))
+          && get(/databases/$(database)/documents/posts/$(postId)).data.visibility == 'public'
+          && incoming().keys().hasOnly(['userId', 'createdAt'])
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount
+            == get(/databases/$(database)/documents/posts/$(postId)).data.likesCount + 1;
+        allow update, delete: if false;
+      }
     }
 
     match /videos/{videoId} {
@@ -277,8 +299,27 @@ service cloud.firestore {
         && incoming().creatorId == existing().creatorId
         && incoming().createdAt == existing().createdAt
         && incoming().viewsCount == existing().viewsCount + 1
-        && incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount'])
+        && !exists(/databases/$(database)/documents/videos/$(videoId)/views/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/videos/$(videoId)/views/$(request.auth.uid))
+        && getAfter(/databases/$(database)/documents/videos/$(videoId)/views/$(request.auth.uid)).data.userId == request.auth.uid;
       allow delete: if isValidId(videoId) && isVerifiedUser() && isOwner(existing().creatorId);
+
+      match /views/{userId} {
+        allow get: if isVerifiedUser() && isOwner(userId);
+        allow list: if false;
+        allow create: if isValidId(videoId) && isValidId(userId)
+          && isVerifiedUser() && isOwner(userId)
+          && !exists(/databases/$(database)/documents/videos/$(videoId)/views/$(userId))
+          && exists(/databases/$(database)/documents/videos/$(videoId))
+          && get(/databases/$(database)/documents/videos/$(videoId)).data.visibility == 'public'
+          && incoming().keys().hasOnly(['userId', 'createdAt'])
+          && incoming().userId == request.auth.uid
+          && incoming().createdAt == request.time
+          && getAfter(/databases/$(database)/documents/videos/$(videoId)).data.viewsCount
+            == get(/databases/$(database)/documents/videos/$(videoId)).data.viewsCount + 1;
+        allow update, delete: if false;
+      }
     }
 
     match /listings/{listingId} {
@@ -301,13 +342,17 @@ service cloud.firestore {
         && (
           (
             isOwner(existing().sellerId)
+            && (incoming().status == existing().status || incoming().status == 'sold')
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'description', 'priceTzs', 'category', 'city', 'status', 'updatedAt'
             ])
           ) || (
             existing().status == 'available'
             && incoming().status == 'reserved'
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && !isOwner(existing().sellerId)
+            && incoming().reservedBy == request.auth.uid
+            && !('reservedBy' in existing())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reservedBy', 'updatedAt'])
           )
         );
       allow delete: if isValidId(listingId) && isVerifiedUser() && isOwner(existing().sellerId);

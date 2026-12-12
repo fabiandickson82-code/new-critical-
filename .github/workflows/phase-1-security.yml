@@ -1,0 +1,97 @@
+name: Phase 1 Security Checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, "phase-1/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: phase-1-security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, build and Firestore rules tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund --legacy-peer-deps
+
+      - name: TypeScript check
+        run: npm run lint
+
+      - name: Firestore rules static analysis
+        run: npm run lint:rules
+
+      - name: Production build
+        run: npm run build
+
+      # Keep the emulator suite ahead of Android packaging so a transient
+      # Maven/Gradle outage cannot silently skip the Firestore security tests.
+      - name: Setup Java for Firebase Emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - name: Firestore security rules tests
+        run: npm run test:rules
+        env:
+          CI: true
+
+      - name: Firebase Storage security rules tests
+        run: npm run test:storage
+        env:
+          CI: true
+
+      - name: Setup Java for Android
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.12.1
+
+      - name: Build Android debug APK (retry transient repository failures)
+        shell: bash
+        run: |
+          for attempt in 1 2 3; do
+            echo "Android build attempt ${attempt}/3"
+            if gradle --no-daemon --max-workers=2 :app:assembleDebug; then
+              exit 0
+            fi
+            if [ "${attempt}" -lt 3 ]; then
+              echo "Build failed; waiting before retrying transient dependency resolution."
+              sleep $((attempt * 20))
+            fi
+          done
+          exit 1
+
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: critical-android-debug
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7

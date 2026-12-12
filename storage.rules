@@ -1,0 +1,50 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function isVerifiedOwner(userId) {
+      return request.auth != null
+        && request.auth.uid == userId
+        && request.auth.token.email_verified == true;
+    }
+
+    function isSafeMediaName(fileName) {
+      return fileName.matches('^[a-zA-Z0-9_-]{1,100}$');
+    }
+
+    // Public marketplace photos. Verified owners may upload only to their
+    // namespace. Storage Rules evaluate content uploads as create operations;
+    // update:false restricts metadata updates, not uploadBytes overwrites.
+    match /users/{userId}/marketplace/{fileName} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isSafeMediaName(fileName)
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+      allow update: if false;
+      allow delete: if isVerifiedOwner(userId);
+    }
+
+    // Public creator videos. Keep the upload limit explicit to prevent
+    // unbounded storage consumption from client uploads. Upload paths use
+    // random UUIDs; strict immutability requires a server-side generation precondition.
+    match /users/{userId}/videos/{fileName} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isSafeMediaName(fileName)
+        && request.resource.size > 0
+        && request.resource.size <= 100 * 1024 * 1024
+        && request.resource.contentType.matches('video/(mp4|webm)');
+      allow update: if false;
+      allow delete: if isVerifiedOwner(userId);
+    }
+
+    // Default deny for every other object path.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
