@@ -6,7 +6,7 @@ import {
   initializeTestEnvironment,
   RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
-import { deleteObject, getBytes, ref, uploadBytes } from 'firebase/storage';
+import { deleteObject, getBytes, listAll, ref, updateMetadata, uploadBytes } from 'firebase/storage';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 
 const PROJECT_ID = 'critical-storage-test';
@@ -118,7 +118,7 @@ describe('CRITICAL Firebase Storage Security Rules', () => {
     );
   });
 
-  it('allows public reads but blocks listing and overwriting media', async () => {
+  it('allows public object reads but denies listing and metadata updates', async () => {
     const ownerStorage = verifiedStorage('alice');
     const objectRef = ref(ownerStorage, 'users/alice/marketplace/public_image');
     await uploadBytes(objectRef, new Blob(['image'], { type: 'image/png' }));
@@ -126,7 +126,10 @@ describe('CRITICAL Firebase Storage Security Rules', () => {
     const publicStorage = testEnv.unauthenticatedContext().storage();
     await assertSucceeds(getBytes(ref(publicStorage, 'users/alice/marketplace/public_image')));
     await assertFails(
-      uploadBytes(objectRef, new Blob(['replacement'], { type: 'image/png' })),
+      listAll(ref(publicStorage, 'users/alice/marketplace')),
+    );
+    await assertFails(
+      updateMetadata(objectRef, { cacheControl: 'public,max-age=60' }),
     );
   });
 
