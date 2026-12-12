@@ -181,6 +181,75 @@ export function buildAiSystemInstruction(targetLangCode: string, contextCity: st
   ].join(' ');
 }
 
+export interface ValidatedAiChatPayload {
+  message: string;
+  language: string;
+  contextCity: string;
+  history: ChatHistoryTurn[];
+}
+
+/**
+ * Validate untrusted API input once at the boundary and return only normalized values.
+ * Unknown properties are ignored for backwards compatibility with existing clients.
+ */
+export function validateAiChatPayload(input: unknown):
+  | { ok: true; value: ValidatedAiChatPayload }
+  | { ok: false; errorCode: 'AI_INVALID_MESSAGE' | 'AI_INVALID_LANGUAGE' | 'AI_INVALID_HISTORY' | 'AI_INVALID_CONTEXT' } {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return { ok: false, errorCode: 'AI_INVALID_MESSAGE' };
+  }
+
+  const body = input as Record<string, unknown>;
+  if (
+    typeof body.message !== 'string' ||
+    body.message.trim().length === 0 ||
+    body.message.trim().length > 2000
+  ) {
+    return { ok: false, errorCode: 'AI_INVALID_MESSAGE' };
+  }
+
+  const requestedLanguage = body.responseLanguage ?? body.language ?? 'en';
+  if (
+    typeof requestedLanguage !== 'string' ||
+    !Object.prototype.hasOwnProperty.call(LANGUAGE_NAMES, requestedLanguage)
+  ) {
+    return { ok: false, errorCode: 'AI_INVALID_LANGUAGE' };
+  }
+
+  if (body.contextCity !== undefined && body.contextCity !== null && typeof body.contextCity !== 'string') {
+    return { ok: false, errorCode: 'AI_INVALID_CONTEXT' };
+  }
+
+  if (body.history !== undefined && body.history !== null) {
+    if (!Array.isArray(body.history) || body.history.length > 40) {
+      return { ok: false, errorCode: 'AI_INVALID_HISTORY' };
+    }
+    for (const turn of body.history) {
+      if (
+        !turn ||
+        typeof turn !== 'object' ||
+        Array.isArray(turn) ||
+        !['user', 'model'].includes(String((turn as Record<string, unknown>).role)) ||
+        typeof (turn as Record<string, unknown>).text !== 'string'
+      ) {
+        return { ok: false, errorCode: 'AI_INVALID_HISTORY' };
+      }
+    }
+  }
+
+  return {
+    ok: true,
+    value: {
+      message: body.message.trim(),
+      language: requestedLanguage,
+      contextCity: typeof body.contextCity === 'string' && body.contextCity.trim()
+        ? body.contextCity.trim().slice(0, 80)
+        : 'Dar es Salaam',
+      history: normalizeChatHistory(body.history ?? []),
+    },
+  };
+}
+
 export interface ClassifiedAiError {
   httpStatus: number;
   errorCode:
@@ -477,40 +546,22 @@ export function createExpressApp(deps: ServerDependencies = {}) {
     }
 
     try {
-      if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+      const validation = validateAiChatPayload(req.body);
+      if (!validation.ok) {
+        const messages: Record<typeof validation.errorCode, string> = {
+          AI_INVALID_MESSAGE: 'Please provide a valid message between 1 and 2000 characters.',
+          AI_INVALID_LANGUAGE: 'Supported response languages are English, Kiswahili, and French.',
+          AI_INVALID_HISTORY: 'Chat history must contain at most 40 valid user/model turns.',
+          AI_INVALID_CONTEXT: 'The city context must be a text value.',
+        };
         res.status(400).json({
-          errorCode: 'AI_INVALID_MESSAGE',
-          error: 'Please provide a valid JSON payload.',
+          errorCode: validation.errorCode,
+          error: messages[validation.errorCode],
         });
         return;
       }
 
-      const {
-        message,
-        language = 'en',
-        responseLanguage,
-        history = [],
-        contextCity = 'Dar es Salaam',
-      } = req.body as Record<string, unknown>;
-
-      if (typeof message !== 'string' || message.trim().length === 0 || message.length > 2000) {
-        res.status(400).json({
-          errorCode: 'AI_INVALID_MESSAGE',
-          error: 'Please provide a valid message between 1 and 2000 characters.',
-        });
-        return;
-      }
-
-      const rawTargetLang = typeof responseLanguage === 'string'
-        ? responseLanguage
-        : typeof language === 'string'
-          ? language
-          : 'en';
-      const safeCity =
-        typeof contextCity === 'string' && contextCity.trim()
-          ? contextCity.trim().slice(0, 80)
-          : 'Dar es Salaam';
-      const safeHistory = normalizeChatHistory(history);
+      const { message, language: rawTargetLang, contextCity: safeCity, history: safeHistory } = validation.value;
       const systemInstruction = buildAiSystemInstruction(rawTargetLang, safeCity);
 
       const runWithRetry = async (model: string): Promise<string | undefined> => {
