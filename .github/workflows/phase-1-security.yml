@@ -33,6 +33,9 @@ jobs:
       - name: TypeScript check
         run: npm run lint
 
+      - name: Firestore rules static analysis
+        run: npm run lint:rules
+
       - name: Production build
         run: npm run build
 
