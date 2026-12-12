@@ -5,6 +5,8 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.CancellationSignal;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -30,6 +32,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential;
 import org.json.JSONObject;
 
 import java.util.Collections;
+import java.util.concurrent.Executor;
 
 public final class MainActivity extends Activity {
     private static final int FILE_CHOOSER_REQUEST_CODE = 4107;
@@ -167,11 +170,13 @@ public final class MainActivity extends Activity {
                 .build();
 
         CredentialManager credentialManager = CredentialManager.create(this);
+        // Context.getMainExecutor() is API 28+; use a Handler executor to retain minSdk 26 support.
+        Executor mainExecutor = command -> new Handler(Looper.getMainLooper()).post(command);
         credentialManager.getCredentialAsync(
                 this,
                 request,
                 new CancellationSignal(),
-                getMainExecutor(),
+                mainExecutor,
                 new CredentialManagerCallback<GetCredentialResponse, GetCredentialException>() {
                     @Override
                     public void onResult(GetCredentialResponse result) {
