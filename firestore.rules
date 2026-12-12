@@ -132,7 +132,7 @@ service cloud.firestore {
         && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 500
         && data.status in ['available', 'reserved', 'sold']
         && (!('reservedBy' in data) || (data.reservedBy is string && data.reservedBy.size() >= 1 && data.reservedBy.size() <= 128))
-        && (data.status == 'reserved' || !('reservedBy' in data))
+        && (data.status != 'reserved' || ('reservedBy' in data))
         && data.visibility == 'public'
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -276,7 +276,9 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/posts/$(postId)).data.visibility == 'public'
           && incoming().keys().hasOnly(['userId', 'createdAt'])
           && incoming().userId == request.auth.uid
-          && incoming().createdAt == request.time;
+          && incoming().createdAt == request.time
+          && getAfter(/databases/$(database)/documents/posts/$(postId)).data.likesCount
+            == get(/databases/$(database)/documents/posts/$(postId)).data.likesCount + 1;
         allow update, delete: if false;
       }
     }
@@ -312,7 +314,9 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/videos/$(videoId)).data.visibility == 'public'
           && incoming().keys().hasOnly(['userId', 'createdAt'])
           && incoming().userId == request.auth.uid
-          && incoming().createdAt == request.time;
+          && incoming().createdAt == request.time
+          && getAfter(/databases/$(database)/documents/videos/$(videoId)).data.viewsCount
+            == get(/databases/$(database)/documents/videos/$(videoId)).data.viewsCount + 1;
         allow update, delete: if false;
       }
     }
@@ -337,12 +341,14 @@ service cloud.firestore {
         && (
           (
             isOwner(existing().sellerId)
+            && (incoming().status == existing().status || incoming().status == 'sold')
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'description', 'priceTzs', 'category', 'city', 'status', 'updatedAt'
             ])
           ) || (
             existing().status == 'available'
             && incoming().status == 'reserved'
+            && !isOwner(existing().sellerId)
             && incoming().reservedBy == request.auth.uid
             && !('reservedBy' in existing())
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reservedBy', 'updatedAt'])
