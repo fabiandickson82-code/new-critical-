@@ -1,32 +1,42 @@
-# CRITICAL — Phase 1 Security Hardening
+# CRITICAL — Phase 1: Security & Stability
 
-## Scope
-This phase is isolated on `phase-1/security-hardening`. The `main` branch is intentionally unchanged.
+## Scope and safety
 
-## Changes
-- Likes are recorded under `posts/{postId}/likes/{uid}`.
-- Video views are recorded under `videos/{videoId}/views/{uid}`.
-- Client counter increments use Firestore transactions and require a verified Firebase user.
-- Security rules require each counter increment to be atomically paired with that user's unique record.
-- Duplicate like/view records are denied; clients cannot update or delete these records.
-- Marketplace reservations record `reservedBy`, require a verified buyer, and only allow the first reservation from an available state.
-- Sellers cannot self-reserve their own listing through the buyer reservation path.
-- Added emulator tests for counter tampering, duplicate records, unmatched writes, and reservation identity.
-- Added per-account local preference storage so one signed-in account does not inherit another account's browser preferences.
-- Added Android Gradle application configuration, launcher manifest, WebView host activity, secure AndroidX asset loading, and packaging of the existing Vite `dist` output.
-- Added CI checks for TypeScript, production web build, Android debug APK assembly, and Firestore rules emulator tests.
+This phase improves the existing CRITICAL application in the isolated branch `phase-1/security-hardening`. It does not replace the app, rename it, or intentionally remove existing features. The `main` branch remains unchanged until the owner explicitly approves merging.
 
-## Verification status
-- GitHub Actions on commit `21a3d6362682633169e05c0720e33f6e4a8ceb40` passed TypeScript checking, production build, and Firestore rules tests.
-- Later commits add account-specific preference restoration and Android packaging. Their CI checks must pass before Phase 1 is considered verified in full.
-- No Firestore rules have been deployed and no changes have been merged into `main`.
+## Implemented changes
 
-## Android notes
-- The Android module packages the existing CRITICAL web build; it does not create a replacement app.
-- Build the web app first with `npm run build`, then assemble with Gradle: `gradle :app:assembleDebug`.
-- The WebView uses AndroidX WebViewAssetLoader and a secure local HTTPS asset origin; file URL access and mixed content are disabled.
-- This is an initial Android host scaffold, not release certification. Firebase Google sign-in and file/media upload flows still require device-level verification and may need a native auth/file-picker bridge before public release.
-- Release signing is intentionally not configured with a debug keystore. A protected production signing key must be added in the release process.
+### Firestore security
+- Likes are recorded at `posts/{postId}/likes/{uid}`; video views are recorded at `videos/{videoId}/views/{uid}`.
+- Like/view records are unique per verified user and paired atomically with their corresponding counter increment.
+- Direct counter manipulation, duplicate records, and unmatched counter/record writes are denied by rules.
+- Marketplace reservations identify the verified buyer through `reservedBy`; only an available listing can be reserved, and sellers cannot reserve their own listing through the buyer path.
+- Administrative role registry `admins` is inaccessible to client SDKs.
+- Emulator tests cover authentication, ownership, role escalation, service request privacy, counter integrity, duplicate records, and reservation rules.
 
-## Data compatibility
-Existing posts/videos retain their current counter fields. Existing reserved listings created before this change may not have a `reservedBy` field; review and backfill those records before applying rules to a production database if those records need to remain editable.
+### Client and account stability
+- Browser preferences are stored per authenticated UID, separating guest preferences from signed-in accounts.
+- Authentication event generations prevent stale asynchronous account lookups from overwriting the current session after a rapid account switch.
+- Firebase and authentication diagnostics avoid logging raw SDK error messages, email addresses, UIDs, provider details, or document IDs.
+- Firebase connectivity checks distinguish server responses from offline/unavailable failures.
+
+### Android packaging and CI
+- Android packages the existing Vite web build in a secure WebView using AndroidX WebViewAssetLoader and a local HTTPS asset origin.
+- File/content URL access and mixed content are disabled; backup is disabled.
+- CI checks TypeScript, production web build, Firestore rules static analysis, Android debug APK assembly, and Firestore emulator rules tests.
+- CI publishes the debug APK as a short-lived artifact for physical-device testing.
+
+## Verification
+
+The latest commit must have a successful GitHub Actions run for every configured check before this phase is marked CI-verified. Review the Actions run attached to the current branch head.
+
+## Items requiring owner/device or production access
+
+- Install the generated debug APK on a physical Android device and verify Google Sign-In, navigation/back behavior, camera/gallery selection, and image/video uploads. Android WebView popup authentication may require a native/browser sign-in bridge depending on the Firebase OAuth configuration.
+- Release signing is intentionally not configured; a protected production signing key must be added through a secure release process.
+- Existing reserved marketplace records created before `reservedBy` was introduced must be inventoried and backfilled where appropriate before deploying the new Firestore rules.
+- Confirm the intended production Firebase project and perform a reviewed deployment of Firestore rules only after data compatibility checks.
+
+## Deployment and merge status
+
+No Firestore rules have been deployed by this work. The pull request remains draft and unmerged. Do not merge to `main` or deploy production rules without explicit owner approval.
