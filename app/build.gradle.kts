@@ -2,9 +2,17 @@ plugins {
     id("com.android.application")
 }
 
+val appletConfigFile = rootProject.file("firebase-applet-config.json")
+val appletOAuthClientId = if (appletConfigFile.isFile) {
+    val appletConfig = groovy.json.JsonSlurper().parse(appletConfigFile) as? Map<*, *>
+    appletConfig?.get("oAuthClientId") as? String ?: ""
+} else {
+    ""
+}
+
 val googleWebClientId = providers.gradleProperty("GOOGLE_WEB_CLIENT_ID")
     .orElse(providers.environmentVariable("GOOGLE_WEB_CLIENT_ID"))
-    .orElse("")
+    .orElse(appletOAuthClientId)
 
 val releaseStoreFilePath = providers.gradleProperty("CRITICAL_RELEASE_STORE_FILE")
     .orElse(providers.environmentVariable("CRITICAL_RELEASE_STORE_FILE"))
