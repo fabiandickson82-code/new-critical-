@@ -17,6 +17,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  runTransaction,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 
@@ -383,5 +384,82 @@ describe('CRITICAL Firestore Security Rules', () => {
         status: 'completed',
       }),
     );
+  });
+}
+  it('requires one verified-user like/view record per counter increment and records listing reservations', async () => {
+    const aliceDb = verifiedAuth('alice', 'alice@example.com').firestore();
+    const bobDb = verifiedAuth('bob', 'bob@example.com').firestore();
+
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, 'posts', 'post-1'), {
+        authorId: 'alice', authorName: 'Alice', category: 'community',
+        title: 'A valid post', body: 'A sufficiently long post body',
+        city: 'Dar es Salaam', visibility: 'public', likesCount: 0,
+        createdAt: new Date(), updatedAt: new Date(),
+      });
+      await setDoc(doc(db, 'videos', 'video-1'), {
+        creatorId: 'alice', creatorName: 'Alice', title: 'A valid video',
+        category: 'creators', city: 'Dar es Salaam', durationSec: 30,
+        thumbnailUrl: 'https://example.com/thumb.jpg', visibility: 'public',
+        viewsCount: 0, createdAt: new Date(),
+      });
+      await setDoc(doc(db, 'listings', 'listing-1'), {
+        sellerId: 'alice', sellerName: 'Alice', title: 'Valid item',
+        description: 'A valid marketplace item', priceTzs: 10000,
+        category: 'fashion', city: 'Dar es Salaam',
+        imageUrl: 'https://example.com/item.jpg', status: 'available',
+        visibility: 'public', createdAt: new Date(), updatedAt: new Date(),
+      });
+    });
+
+    // Counter-only writes and fake counter increments are rejected.
+    await assertFails(updateDoc(doc(aliceDb, 'posts', 'post-1'), {
+      likesCount: 1, updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(aliceDb, 'videos', 'video-1'), {
+      viewsCount: 1,
+    }));
+
+    // A like and its counter increment must be committed atomically.
+    await assertSucceeds(runTransaction(aliceDb, async (tx) => {
+      tx.set(doc(aliceDb, 'posts', 'post-1', 'likes', 'alice'), {
+        userId: 'alice', createdAt: serverTimestamp(),
+      });
+      tx.update(doc(aliceDb, 'posts', 'post-1'), {
+        likesCount: 1, updatedAt: serverTimestamp(),
+      });
+    }));
+    await assertFails(setDoc(doc(aliceDb, 'posts', 'post-1', 'likes', 'alice'), {
+      userId: 'alice', createdAt: serverTimestamp(),
+    }));
+    await assertFails(runTransaction(bobDb, async (tx) => {
+      tx.set(doc(bobDb, 'posts', 'post-1', 'likes', 'bob'), {
+        userId: 'bob', createdAt: serverTimestamp(),
+      });
+      // Deliberately omit the matching counter update.
+    }));
+
+    // A view is counted once per verified UID, in the same atomic transaction.
+    await assertSucceeds(runTransaction(aliceDb, async (tx) => {
+      tx.set(doc(aliceDb, 'videos', 'video-1', 'views', 'alice'), {
+        userId: 'alice', createdAt: serverTimestamp(),
+      });
+      tx.update(doc(aliceDb, 'videos', 'video-1'), { viewsCount: 1 });
+    }));
+    await assertFails(setDoc(doc(aliceDb, 'videos', 'video-1', 'views', 'alice'), {
+      userId: 'alice', createdAt: serverTimestamp(),
+    }));
+
+    // A reservation must identify the verified buyer; status-only writes fail.
+    await assertFails(updateDoc(doc(bobDb, 'listings', 'listing-1'), {
+      status: 'reserved', updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(updateDoc(doc(bobDb, 'listings', 'listing-1'), {
+      status: 'reserved', reservedBy: 'bob', updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(aliceDb, 'listings', 'listing-1'), {
+      status: 'available', reservedBy: 'alice', updatedAt: serverTimestamp(),
+    }));
   });
 });
