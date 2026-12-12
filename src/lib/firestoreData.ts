@@ -41,6 +41,7 @@ export interface VideoItem {
   city: string;
   durationSec: number;
   thumbnailUrl: string;
+  videoUrl?: string;
   viewsCount: number;
   createdAt?: Timestamp | null;
 }
@@ -215,6 +216,7 @@ export async function createVideo(params: {
   city: string;
   durationSec: number;
   thumbnailUrl: string;
+  videoUrl?: string;
 }) {
   const title = sanitizeString(params.title, LIMITS.VIDEO_TITLE_MAX);
   const city = sanitizeString(params.city || 'Arusha', LIMITS.CITY_MAX);
@@ -237,6 +239,7 @@ export async function createVideo(params: {
       city,
       durationSec,
       thumbnailUrl: sanitizeString(params.thumbnailUrl, 500),
+      ...(params.videoUrl ? { videoUrl: sanitizeString(params.videoUrl, 500) } : {}),
       visibility: 'public',
       viewsCount: 0,
       createdAt: serverTimestamp(),
