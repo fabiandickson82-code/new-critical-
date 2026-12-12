@@ -90,7 +90,7 @@ export interface CommunityMessage {
 
 export interface ServiceRequestItem {
   id: string;
-  userId: string;
+  user.uid: string;
   serviceType: ServiceType;
   recipient: string;
   amountTzs: number;
@@ -179,7 +179,7 @@ export async function likePost(postId: string, _currentLikes: number) {
       if (!postSnap.exists()) throw new Error('POST_NOT_FOUND');
       if (likeSnap.exists()) return;
       const likesCount = Number(postSnap.data().likesCount || 0);
-      transaction.set(likeRef, { userId: user.uid, createdAt: serverTimestamp() });
+      transaction.set(likeRef, { user.uid: user.uid, createdAt: serverTimestamp() });
       transaction.update(postRef, { likesCount: likesCount + 1, updatedAt: serverTimestamp() });
     });
   } catch (err) {
@@ -273,7 +273,7 @@ export async function incrementVideoView(videoId: string, _currentViews: number)
       if (!videoSnap.exists()) throw new Error('VIDEO_NOT_FOUND');
       if (viewSnap.exists()) return;
       const viewsCount = Number(videoSnap.data().viewsCount || 0);
-      transaction.set(viewRef, { userId: user.uid, createdAt: serverTimestamp() });
+      transaction.set(viewRef, { user.uid: user.uid, createdAt: serverTimestamp() });
       transaction.update(videoRef, { viewsCount: viewsCount + 1 });
     });
   } catch (err) {
@@ -488,13 +488,13 @@ export async function sendCommunityMessage(params: {
 }
 
 export function subscribeToServiceRequests(
-  userId: string,
+  user.uid: string,
   onData: (items: ServiceRequestItem[]) => void,
   onError: (err: Error) => void,
 ) {
   const q = query(
     collection(db, 'serviceRequests'),
-    where('userId', '==', userId),
+    where('user.uid', '==', user.uid),
     limit(20),
   );
   return onSnapshot(
@@ -519,7 +519,7 @@ export function subscribeToServiceRequests(
 }
 
 export async function createServiceRequest(params: {
-  userId: string;
+  user.uid: string;
   serviceType: ServiceType;
   recipient: string;
   amountTzs: number;
@@ -539,7 +539,7 @@ export async function createServiceRequest(params: {
 
   try {
     await addDoc(collection(db, 'serviceRequests'), {
-      userId: user.uid,
+      user.uid: user.uid,
       serviceType: params.serviceType,
       recipient,
       amountTzs,
@@ -552,7 +552,7 @@ export async function createServiceRequest(params: {
   }
 }
 
-export async function seedStarterEastAfricaData(_userId: string, displayName: string) {
+export async function seedStarterEastAfricaData(_user.uid: string, displayName: string) {
   const user = requireVerifiedUser();
   const batch = writeBatch(db);
   const safeName = sanitizeString(displayName || 'CRITICAL Creator', LIMITS.DISPLAY_NAME_MAX);
@@ -573,7 +573,7 @@ export async function seedStarterEastAfricaData(_userId: string, displayName: st
 
   const post2 = doc(collection(db, 'posts'));
   batch.set(post2, {
-    authorId: userId,
+    authorId: user.uid,
     authorName: safeName,
     category: 'commerce',
     title: 'Direct Kilimanjaro Single-Origin Harvest Arrives',
@@ -601,7 +601,7 @@ export async function seedStarterEastAfricaData(_userId: string, displayName: st
 
   const video2 = doc(collection(db, 'videos'));
   batch.set(video2, {
-    creatorId: userId,
+    creatorId: user.uid,
     creatorName: safeName,
     title: 'Dar Waterfront Golden Hour: Commerce by Dhow & Fiber',
     category: 'business',
@@ -631,7 +631,7 @@ export async function seedStarterEastAfricaData(_userId: string, displayName: st
 
   const listing2 = doc(collection(db, 'listings'));
   batch.set(listing2, {
-    sellerId: userId,
+    sellerId: user.uid,
     sellerName: safeName,
     title: 'Kilimanjaro Roast Coffee & Zanzibar Spice Pack',
     description: '500g medium-roast Arabica beans from Moshi paired with sun-dried Pemba cloves and cinnamon.',
@@ -647,7 +647,7 @@ export async function seedStarterEastAfricaData(_userId: string, displayName: st
 
   const listing3 = doc(collection(db, 'listings'));
   batch.set(listing3, {
-    sellerId: userId,
+    sellerId: user.uid,
     sellerName: safeName,
     title: 'Solar Compact Power Bank & NFC Merchant Reader',
     description: 'Portable off-grid solar battery pack with contactless tap module for market vendors.',
@@ -663,7 +663,7 @@ export async function seedStarterEastAfricaData(_userId: string, displayName: st
 
   const community1 = doc(collection(db, 'communities'));
   batch.set(community1, {
-    creatorId: userId,
+    creatorId: user.uid,
     name: 'Dar es Salaam Builders',
     topic: 'Mobile apps, fintech, logistics, and East African startups',
     city: 'Dar es Salaam',
@@ -674,7 +674,7 @@ export async function seedStarterEastAfricaData(_userId: string, displayName: st
 
   const community2 = doc(collection(db, 'communities'));
   batch.set(community2, {
-    creatorId: userId,
+    creatorId: user.uid,
     name: 'East Africa Market Traders',
     topic: 'Cross-border shipping, wholesale sourcing, and TZS/KES pricing',
     city: 'Arusha',
