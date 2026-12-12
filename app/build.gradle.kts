@@ -34,7 +34,7 @@ android {
 val syncWebAssets by tasks.registering(org.gradle.api.tasks.Sync::class) {
     val webDist = rootProject.layout.projectDirectory.dir("dist")
     from(webDist)
-    into(layout.buildDirectory.dir("generated/web-assets/web"))
+    into(layout.buildDirectory.dir("generated/web-assets"))
     doFirst {
         require(webDist.asFile.resolve("index.html").isFile) {
             "Web app build is missing. Run npm run build before assembling the Android app."
