@@ -179,7 +179,7 @@ export async function likePost(postId: string, _currentLikes: number) {
       if (!postSnap.exists()) throw new Error('POST_NOT_FOUND');
       if (likeSnap.exists()) return;
       const likesCount = Number(postSnap.data().likesCount || 0);
-      transaction.set(likeRef, { user.uid: user.uid, createdAt: serverTimestamp() });
+      transaction.set(likeRef, { userId: user.uid, createdAt: serverTimestamp() });
       transaction.update(postRef, { likesCount: likesCount + 1, updatedAt: serverTimestamp() });
     });
   } catch (err) {
@@ -273,7 +273,7 @@ export async function incrementVideoView(videoId: string, _currentViews: number)
       if (!videoSnap.exists()) throw new Error('VIDEO_NOT_FOUND');
       if (viewSnap.exists()) return;
       const viewsCount = Number(videoSnap.data().viewsCount || 0);
-      transaction.set(viewRef, { user.uid: user.uid, createdAt: serverTimestamp() });
+      transaction.set(viewRef, { userId: user.uid, createdAt: serverTimestamp() });
       transaction.update(videoRef, { viewsCount: viewsCount + 1 });
     });
   } catch (err) {
