@@ -20,6 +20,14 @@ export type VideoCategory = 'creators' | 'tech' | 'culture' | 'business';
 export type ListingCategory = 'fashion' | 'food' | 'electronics' | 'services';
 export type ServiceType = 'mobile_money' | 'utility_bill' | 'transit_pass' | 'airtime';
 
+function requireVerifiedUser() {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('AUTH_VERIFIED_REQUIRED');
+  }
+  return user;
+}
+
 export interface FeedPost {
   id: string;
   authorId: string;
@@ -394,6 +402,7 @@ export async function createCommunity(params: {
   topic: string;
   city: string;
 }) {
+  const user = requireVerifiedUser();
   const name = sanitizeString(params.name, LIMITS.COMMUNITY_NAME_MAX);
   const topic = sanitizeString(params.topic, LIMITS.COMMUNITY_TOPIC_MAX);
   const city = sanitizeString(params.city || 'Dar es Salaam', LIMITS.CITY_MAX);
@@ -404,7 +413,7 @@ export async function createCommunity(params: {
 
   try {
     const docRef = await addDoc(collection(db, 'communities'), {
-      creatorId: params.creatorId,
+      creatorId: user.uid,
       name,
       topic,
       city,
@@ -455,6 +464,7 @@ export async function sendCommunityMessage(params: {
   senderName: string;
   text: string;
 }) {
+  const user = requireVerifiedUser();
   const text = sanitizeString(params.text, LIMITS.MESSAGE_TEXT_MAX);
   if (text.length < LIMITS.MESSAGE_TEXT_MIN) {
     throw new Error('VALIDATION_MESSAGE_EMPTY');
@@ -463,7 +473,7 @@ export async function sendCommunityMessage(params: {
   try {
     await addDoc(collection(db, 'communities', params.communityId, 'messages'), {
       communityId: params.communityId,
-      senderId: params.senderId,
+      senderId: user.uid,
       senderName: sanitizeString(params.senderName || 'CRITICAL Member', LIMITS.DISPLAY_NAME_MAX),
       text,
       visibility: 'public',
@@ -512,6 +522,7 @@ export async function createServiceRequest(params: {
   amountTzs: number;
   reference: string;
 }) {
+  const user = requireVerifiedUser();
   const recipient = sanitizeString(params.recipient, LIMITS.SERVICE_RECIPIENT_MAX);
   const reference = sanitizeString(params.reference || 'CRITICAL Pay', LIMITS.SERVICE_REF_MAX);
   const amountTzs = Math.min(
@@ -525,7 +536,7 @@ export async function createServiceRequest(params: {
 
   try {
     await addDoc(collection(db, 'serviceRequests'), {
-      userId: params.userId,
+      userId: user.uid,
       serviceType: params.serviceType,
       recipient,
       amountTzs,
