@@ -300,7 +300,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       await signInWithGoogle();
     } catch (err) {
-      console.error('Google sign-in failed:', err);
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || 'unknown')
+          : 'unknown';
+      console.error('Google sign-in failed.', code);
       setAuthError(getDictionary(preferences.language).auth.signInFailed);
     }
   }, [preferences.language]);
@@ -310,7 +314,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     try {
       await signOutUser();
     } catch (err) {
-      console.error('Sign-out failed:', err);
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code || 'unknown')
+          : 'unknown';
+      console.error('Sign-out failed.', code);
       setAuthError(getDictionary(preferences.language).auth.signOutFailed);
     }
   }, [preferences.language]);
